@@ -19,3 +19,6 @@
 .cell .tag,.cell .eventtag,.cell .worktag{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal;word-break:normal;-webkit-line-clamp:unset;text-align:left!important;min-width:0;max-width:100%;font-size:10px;letter-spacing:-.25px;padding:3px 1px}
 @media(min-width:520px){.cell .tag{font-size:12px;letter-spacing:-.25px}}
 @media(max-width:480px){main{padding-left:7px;padding-right:7px}.panel:has(#calendar){padding-left:7px;padding-right:7px}.calendar,.weekdays{gap:2px}.cell{padding-left:1px;padding-right:1px}.cell.selected{padding-left:0;padding-right:0}.cell .tag{font-size:9px;letter-spacing:-.4px}}
+
+/* v1.8: direct per-entry edit and delete actions. */
+.entryHead{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}.entryHead .eyebrow{letter-spacing:.8px}.entryActions{display:flex;flex-shrink:0;gap:5px;align-items:center}.entryActions button{font-size:12px;padding:6px 10px;min-height:32px;border-radius:8px;line-height:1.2}.entryActions .entryEdit{color:#236b9a;background:#fff;border-color:#c9dfea}.entryActions .entryDelete{color:#a23f3f;background:#fff;border-color:#e9c7c7}.entryActions button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.detailcard p{margin-top:5px}@media(max-width:380px){.entryActions button{padding:6px 8px}}

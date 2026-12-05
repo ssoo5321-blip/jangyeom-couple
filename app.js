@@ -20,11 +20,23 @@ function time(shift,mode='base',short=false){if(shift==='off')return '근무 없
 function el(tag,cls,txt){const x=document.createElement(tag);if(cls)x.className=cls;if(txt!==undefined)x.textContent=txt;return x}
 const eventFields={wife:["장씨","wifeMemo",500],husband:["염씨","husbandMemo",1000],together:["함께","togetherMemo",1000]};
 const eventLabel=(name,text)=>name+"-"+String(text).replace(/\s+/g," ").trim();
+function detailHeader(title,exists,onEdit,onDelete){
+ const head=el('div','entryHead'),actions=el('div','entryActions');
+ const edit=el('button','ghost entryEdit',exists?'수정':'등록');edit.type='button';edit.setAttribute('aria-label',title+' '+edit.textContent);edit.onclick=onEdit;actions.append(edit);
+ if(exists){const del=el('button','entryDelete','삭제');del.type='button';del.setAttribute('aria-label',title+' 삭제');del.onclick=async()=>{if(del.disabled)return;del.disabled=edit.disabled=true;try{await onDelete()}finally{del.disabled=edit.disabled=false}};actions.append(del)}
+ head.append(el('div','eyebrow',title),actions);return head;
+}
+async function removeEntry(k,kind){
+ const isShift=kind==='shift',entry=isShift?'장씨 근무':eventFields[kind][0]+' 일정';
+ if(!confirm(ko(parse(k))+' '+entry+'을(를) 삭제할까요?'+(isShift?' 휴무가 아닌 미등록 상태로 변경됩니다.':'')))return;
+ const patch=isShift?{wifeShift:'',wifeMode:'base'}:{[eventFields[kind][1]]:''};
+ try{await save([[k,patch]]);render()}catch(err){alert('삭제하지 못했습니다: '+err.message)}
+}
 function render(){
  $('month').textContent=`${view.getFullYear()}년 ${view.getMonth()+1}월`;
  const first=new Date(view.getFullYear(),view.getMonth(),1,12),start=monday(first),last=new Date(view.getFullYear(),view.getMonth()+1,0,12),count=Math.ceil((((first.getDay()+6)%7)+last.getDate())/7)*7;
  const cal=$('calendar');cal.replaceChildren();const rows=$('monthRows');rows.replaceChildren();let work=0,off=0,hours=0,base=0,noOt=0;
- $('weekOpen').hidden=filter==='schedule';$('addOpen').hidden=filter==='work';$('editOpen').hidden=filter==='work';$('shiftOpen').hidden=filter==='schedule';$('monthlyList').hidden=filter!=='work';document.querySelector('.stats').hidden=filter==='schedule';
+ $('weekOpen').hidden=filter==='schedule';$('addOpen').hidden=filter==='work';$('monthlyList').hidden=filter!=='work';document.querySelector('.stats').hidden=filter==='schedule';
  for(const b of document.querySelectorAll('[data-view]'))b.setAttribute('aria-pressed',String(b.dataset.view===filter));
  for(let i=0;i<count;i++){
   const d=add(start,i),k=key(d),v=data[k]||{},within=d.getMonth()===view.getMonth(),shift=v.wifeShift,mode=v.wifeMode||'base';
@@ -39,8 +51,21 @@ function render(){
  }
  $('workDays').textContent=work+'일';$('offDays').textContent=off+'일';$('hours').textContent=hours+'h';$('baseDays').textContent=base+'일';$('noOtDays').textContent=noOt+'일';$('unknownDays').textContent=(last.getDate()-work-off)+'일';$('summaryTitle').textContent=`${view.getMonth()+1}월 장씨 근무 현황`;
  $('selectedTitle').textContent=ko(parse(selected));const v=data[selected]||{},box=$('detailBody');box.replaceChildren();
- if(filter!=='schedule'){const workCard=el('div','detailcard wife');workCard.append(el('div','eyebrow','장씨 근무'),el('strong','',v.wifeShift?labels[v.wifeShift]+' · '+time(v.wifeShift,v.wifeMode):'근무 미정'));if(shifts[v.wifeShift])workCard.append(el('p','small',v.wifeMode==='noOt'?'잔업 없음 · 8시간':'기본 · 12시간'));box.append(workCard)}
- if(filter!=='work'){for(const [cls,[person,field]] of Object.entries(eventFields)){const card=el('div','detailcard '+cls);card.append(el('div','eyebrow',person+' 일정'),el('p','',v[field]||'등록된 일정 없음'));box.append(card)}}
+ const dateKey=selected;
+ if(filter!=='schedule'){
+  const workCard=el('div','detailcard wife'),exists=!!labels[v.wifeShift];
+  workCard.append(detailHeader('장씨 근무',exists,()=>openShiftEditor(dateKey),()=>removeEntry(dateKey,'shift')),
+    el('strong','',exists?labels[v.wifeShift]+' · '+time(v.wifeShift,v.wifeMode):'근무 미등록'));
+  if(shifts[v.wifeShift])workCard.append(el('p','small',v.wifeMode==='noOt'?'잔업 없음 · 8시간':'기본 · 12시간'));
+  box.append(workCard);
+ }
+ if(filter!=='work'){
+  for(const [cls,[person,field]] of Object.entries(eventFields)){
+   const card=el('div','detailcard '+cls),exists=!!v[field];
+   card.append(detailHeader(person+' 일정',exists,()=>openEditor(cls,dateKey,true),()=>removeEntry(dateKey,cls)),el('p','',v[field]||'등록된 일정 없음'));
+   box.append(card);
+  }
+ }
 
 }
 for(const b of document.querySelectorAll('[data-view]'))b.onclick=()=>{filter=b.dataset.view;render()};
@@ -54,11 +79,16 @@ runForm($('weekForm'),async()=>{const start=monday(parse($('weekDate').value)),s
 function editTime(){const s=$('wifeShift').value;$('wifeModeWrap').hidden=!s||s==='off';$('editTime').textContent=time(s,$('wifeMode').checked?'noOt':'base')}
 let eventOriginal='';
 function loadEvent(){const k=$('editDate').value;if(!k)return;const [,field,max]=eventFields[$('editPerson').value];eventOriginal=data[k]?.[field]||'';$('eventMemo').maxLength=max;$('eventMemo').value=eventOriginal;}
-function openEditor(){ $('editDate').value=selected;$('editPerson').value=user?.uid==='mJxaWSewoEgbS5yBpQrNJEwmUr33'?'wife':'husband';loadEvent();$('editor').showModal()}
-$('editOpen').onclick=openEditor;$('addOpen').onclick=openEditor;$('editPerson').onchange=loadEvent;$('editDate').onchange=loadEvent;
+function openEditor(person=null,k=selected,locked=false){
+ $('editDate').value=k;$('editPerson').value=person||(user?.uid==='mJxaWSewoEgbS5yBpQrNJEwmUr33'?'wife':'husband');
+ $('editDate').disabled=locked;$('editPerson').disabled=locked;
+ $('editTitle').textContent=locked?eventFields[person][0]+(data[k]?.[eventFields[person][1]]?' 일정 수정':' 일정 등록'):'일정 등록 · 수정';
+ loadEvent();$('editor').showModal();
+}
+$('addOpen').onclick=()=>openEditor();$('editPerson').onchange=loadEvent;$('editDate').onchange=loadEvent;
 runForm($('editForm'),async()=>{const k=$('editDate').value,[,field,max]=eventFields[$('editPerson').value],value=$('eventMemo').value.trim();if(value.length>max)throw new Error('일정이 너무 깁니다.');if(value!==eventOriginal)await save([[k,{[field]:value}]]);selected=k;view=parse(k);render();$('editor').close()});
-function openShiftEditor(){editKey=selected;const v=data[editKey]||{};$('shiftTitle').textContent=ko(parse(editKey))+' 장씨 근무';$('wifeShift').value=v.wifeShift||'';$('wifeMode').checked=v.wifeMode==='noOt';editTime();$('shiftEditor').showModal()}
-$('shiftOpen').onclick=openShiftEditor;$('wifeShift').onchange=editTime;$('wifeMode').onchange=editTime;
+function openShiftEditor(k=selected){editKey=k;const v=data[editKey]||{};$('shiftTitle').textContent=ko(parse(editKey))+' 장씨 근무 '+(labels[v.wifeShift]?'수정':'등록');$('wifeShift').value=v.wifeShift||'';$('wifeMode').checked=v.wifeMode==='noOt';editTime();$('shiftEditor').showModal()}
+$('wifeShift').onchange=editTime;$('wifeMode').onchange=editTime;
 runForm($('shiftForm'),async()=>{const shift=$('wifeShift').value;await save([[editKey,{wifeShift:shift,wifeMode:shift&&shift!=='off'&&$('wifeMode').checked?'noOt':'base'}]]);$('shiftEditor').close();render()});
 const noteKey='jangyeom-demo-shared-note';let noteUnsub=null,noteLatest='',noteBase='',noteReady=false,noteDirty=false;
 const noteInput=$('noteText'),noteButton=$('noteForm').querySelector('button[type=submit]');
