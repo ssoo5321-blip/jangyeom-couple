@@ -6,7 +6,7 @@ const pad=n=>String(n).padStart(2,'0');
 const key=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
 const parse=s=>{const [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d,12)};
 const add=(d,n)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()+n,12);
-const monday=d=>add(d,-((d.getDay()+6)%7));
+const sunday=d=>add(d,-d.getDay());
 const ko=d=>`${d.getMonth()+1}월 ${d.getDate()}일 (${['일','월','화','수','목','금','토'][d.getDay()]})`;
 const today=()=>key(new Date());
 let filter="all", editKey=null, selected=today(),view=parse(selected),data={},user=null,remote=null,unsub=null,weekModes=Array(7).fill('base');
@@ -34,7 +34,7 @@ async function removeEntry(k,kind){
 }
 function render(){
  $('month').textContent=`${view.getFullYear()}년 ${view.getMonth()+1}월`;
- const first=new Date(view.getFullYear(),view.getMonth(),1,12),start=monday(first),last=new Date(view.getFullYear(),view.getMonth()+1,0,12),count=Math.ceil((((first.getDay()+6)%7)+last.getDate())/7)*7;
+ const first=new Date(view.getFullYear(),view.getMonth(),1,12),start=sunday(first),last=new Date(view.getFullYear(),view.getMonth()+1,0,12),count=Math.ceil((first.getDay()+last.getDate())/7)*7;
  const cal=$('calendar');cal.replaceChildren();const rows=$('monthRows');rows.replaceChildren();let work=0,off=0,hours=0,base=0,noOt=0;
  $('weekOpen').hidden=filter==='schedule';$('addOpen').hidden=filter==='work';$('monthlyList').hidden=filter!=='work';document.querySelector('.stats').hidden=filter==='schedule';
  for(const b of document.querySelectorAll('[data-view]'))b.setAttribute('aria-pressed',String(b.dataset.view===filter));
@@ -73,9 +73,9 @@ async function save(changes){if(demo){const latest=JSON.parse(localStorage.getIt
 function runForm(form,fn){form.addEventListener('submit',async e=>{e.preventDefault();const b=form.querySelector('button[type=submit]');b.disabled=true;try{await fn()}catch(err){alert('처리하지 못했습니다: '+err.message)}finally{b.disabled=false}})}
 $('prev').onclick=()=>{view=new Date(view.getFullYear(),view.getMonth()-1,1,12);selected=key(view);render()};$('next').onclick=()=>{view=new Date(view.getFullYear(),view.getMonth()+1,1,12);selected=key(view);render()};$('today').onclick=()=>{selected=today();view=parse(selected);render()};
 for(const b of document.querySelectorAll('[data-close]'))b.onclick=()=>$(b.dataset.close).close();
-function weekRender(){if(!$('weekDate').value)return;const start=monday(parse($('weekDate').value)),shift=$('weekShift').value; $('weekRange').textContent=ko(start)+' ~ '+ko(add(start,6));const rows=$('weekRows');rows.replaceChildren();for(let i=0;i<7;i++){const mode=weekModes[i],r=el('div','weekrow'),desc=el('div');desc.append(el('b','',ko(add(start,i))),el('small','',mode==='off'?'휴무':time(shift,mode)));const choices=el('div','weekchoices');for(const [val,txt] of [['noOt','잔업 없음'],['off','휴무']]){const lab=el('label','checkline');const check=el('input');check.type='checkbox';check.checked=mode===val;check.setAttribute('aria-label',ko(add(start,i))+' '+txt);check.onchange=()=>{weekModes[i]=check.checked?val:'base';weekRender()};lab.append(check,el('span','',txt));choices.append(lab)}r.append(desc,choices);rows.append(r)}$('weekTotal').textContent=`예정 근무 ${weekModes.reduce((a,v)=>a+(v==='base'?12:v==='noOt'?8:0),0)}시간 · 휴무 ${weekModes.filter(v=>v==='off').length}일`;}
+function weekRender(){if(!$('weekDate').value)return;const start=sunday(parse($('weekDate').value)),shift=$('weekShift').value; $('weekRange').textContent=ko(start)+' ~ '+ko(add(start,6));const rows=$('weekRows');rows.replaceChildren();for(let i=0;i<7;i++){const mode=weekModes[i],r=el('div','weekrow'),desc=el('div');desc.append(el('b','',ko(add(start,i))),el('small','',mode==='off'?'휴무':time(shift,mode)));const choices=el('div','weekchoices');for(const [val,txt] of [['noOt','잔업 없음'],['off','휴무']]){const lab=el('label','checkline');const check=el('input');check.type='checkbox';check.checked=mode===val;check.setAttribute('aria-label',ko(add(start,i))+' '+txt);check.onchange=()=>{weekModes[i]=check.checked?val:'base';weekRender()};lab.append(check,el('span','',txt));choices.append(lab)}r.append(desc,choices);rows.append(r)}$('weekTotal').textContent=`예정 근무 ${weekModes.reduce((a,v)=>a+(v==='base'?12:v==='noOt'?8:0),0)}시간 · 휴무 ${weekModes.filter(v=>v==='off').length}일`;}
 $('weekOpen').onclick=()=>{$('weekDate').value=selected;$('weekShift').value='day';weekModes=Array(7).fill('base');weekRender();$('weekly').showModal()};$('weekDate').onchange=()=>{weekModes=Array(7).fill('base');weekRender()};$('weekShift').onchange=weekRender;
-runForm($('weekForm'),async()=>{const start=monday(parse($('weekDate').value)),shift=$('weekShift').value;await save(weekModes.map((mode,i)=>[key(add(start,i)),{wifeShift:mode==='off'?'off':shift,wifeMode:mode==='off'?'base':mode}]));selected=key(start);view=start;render();$('weekly').close()});
+runForm($('weekForm'),async()=>{const start=sunday(parse($('weekDate').value)),shift=$('weekShift').value;await save(weekModes.map((mode,i)=>[key(add(start,i)),{wifeShift:mode==='off'?'off':shift,wifeMode:mode==='off'?'base':mode}]));selected=key(start);view=start;render();$('weekly').close()});
 function editTime(){const s=$('wifeShift').value;$('wifeModeWrap').hidden=!s||s==='off';$('editTime').textContent=time(s,$('wifeMode').checked?'noOt':'base')}
 let eventOriginal='';
 function loadEvent(){const k=$('editDate').value;if(!k)return;const [,field,max]=eventFields[$('editPerson').value];eventOriginal=data[k]?.[field]||'';$('eventMemo').maxLength=max;$('eventMemo').value=eventOriginal;}
