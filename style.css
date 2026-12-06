@@ -102,3 +102,8 @@ body{background:var(--page)}.brand{white-space:nowrap;display:block;font-size:cl
 #calendar :is(.shiftmini,.otmini).recovery,.legend .recovery{--shift-ink:#856400;--shift-bg:#fff0b3}
 /* These selectors come after the original chip rules and match their specificity. */
 #calendar .shiftmini:is(.day,.evening,.night,.off,.recovery),#calendar .otmini:is(.day,.evening,.night,.off,.recovery){color:var(--shift-ink);background-color:var(--shift-bg)}
+
+/* v2.8: public holiday numbers only; never change shift or event colors. */
+#calendar .cell:is(.sun,.holiday) .num,.weekdays span:first-child,.holidayTitle{color:#c52222;-webkit-text-fill-color:currentColor}
+#calendar .cell.isToday:is(.sun,.holiday) .num{background:#ffe0e0;color:#b42318;-webkit-text-fill-color:currentColor}
+@media(prefers-color-scheme:dark){#calendar .cell:is(.sun,.holiday) .num,.weekdays span:first-child,.holidayTitle{color:#ff9393;-webkit-text-fill-color:currentColor}#calendar .cell.isToday:is(.sun,.holiday) .num{background:#ffe0e0;color:#b42318;-webkit-text-fill-color:currentColor}}
