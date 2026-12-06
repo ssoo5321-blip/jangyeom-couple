@@ -45,7 +45,7 @@ function render(){
   const d=add(start,i),k=key(d),v=data[k]||{},within=d.getMonth()===view.getMonth(),shift=v.wifeShift,mode=v.wifeMode||'base';
   const b=el('button',`cell ${within?'':'other'} ${selected===k?'selected':''} ${k===today()?'isToday':''} ${d.getDay()===0?'sun':d.getDay()===6?'sat':''}`);b.type='button';const descriptions=[ko(d)];b.setAttribute('aria-pressed',String(selected===k));const head=el('span','cellhead');head.append(el('span','num',d.getDate()));b.append(head);
   if(shift&&labels[shift]&&filter!=='schedule'){const label=labels[shift],badge=el('span','shiftmini '+shift,label);head.append(badge);descriptions.push(label);if(shifts[shift]&&mode==='noOt'){b.append(el('span','otmini '+shift,'(잔업없음)'));descriptions.push('잔업 없음')}}
-  if(filter!=='work'){for(const [cls,[person,field]] of Object.entries(eventFields)){if(v[field]){const label=eventLabel(v[field],v[timeFields[cls]]);const t=el('span','tag '+cls+' eventtag',label);t.title=label;b.append(t);descriptions.push(person+' '+label)}}}
+  if(filter!=='work'){for(const [cls,[person,field]] of Object.entries(eventFields)){if(v[field]){const label=eventLabel(v[field]);const t=el('span','tag '+cls+' eventtag',label);t.title=label;b.append(t);descriptions.push(person+' '+label)}}}
   b.setAttribute('aria-label',descriptions.join(' / '));
   b.onclick=()=>{selected=k;view=parse(k);render()};cal.append(b);
   if(within){if(shift==='off')off++;else if(shift==='recovery')recovery++;else if(shifts[shift]){const n=mode==='noOt'?8:12;work++;hours+=n;if(shift==='night'){nightHours+=n;nightDays++}else{dayHours+=n;dayDays++}}
