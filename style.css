@@ -82,3 +82,23 @@ body{background:var(--page)}.brand{white-space:nowrap;display:block;font-size:cl
  .warning{color:#ffc184}
  .status.error{background:#532d30;color:#ffd3d3}
 }
+
+/* v2.7: opt out of browser automatic darkening; our media query owns dark mode. */
+:root{color-scheme:only light}
+/* Identical foreground/background pairs for calendar and legend. The solid
+   gradient and explicit text fill avoid automatic recoloring of button children. */
+#calendar .shiftmini:is(.day,.evening,.night,.off,.recovery),#calendar .otmini:is(.day,.evening,.night,.off,.recovery),.legend :is(.day,.evening,.night,.off,.recovery){
+  color-scheme:only light;
+  color:var(--shift-ink);
+  -webkit-text-fill-color:var(--shift-ink);
+  background-color:var(--shift-bg);
+  background-image:linear-gradient(var(--shift-bg),var(--shift-bg));
+  font-weight:800;
+}
+#calendar :is(.shiftmini,.otmini).day,.legend .day{--shift-ink:#1749ad;--shift-bg:#dbeafe}
+#calendar :is(.shiftmini,.otmini).evening,.legend .evening{--shift-ink:#a64b00;--shift-bg:#ffe5c7}
+#calendar :is(.shiftmini,.otmini).night,.legend .night{--shift-ink:#ffffff;--shift-bg:#080808}
+#calendar :is(.shiftmini,.otmini).off,.legend .off{--shift-ink:#c52222;--shift-bg:#ffe0e0}
+#calendar :is(.shiftmini,.otmini).recovery,.legend .recovery{--shift-ink:#856400;--shift-bg:#fff0b3}
+/* These selectors come after the original chip rules and match their specificity. */
+#calendar .shiftmini:is(.day,.evening,.night,.off,.recovery),#calendar .otmini:is(.day,.evening,.night,.off,.recovery){color:var(--shift-ink);background-color:var(--shift-bg)}
