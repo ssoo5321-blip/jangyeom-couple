@@ -21,11 +21,11 @@ function el(tag,cls,txt){const x=document.createElement(tag);if(cls)x.className=
 const eventFields={wife:["굥","wifeMemo",500],husband:["택","husbandMemo",1000],together:["함께","togetherMemo",1000]};
 const timeFields={wife:'wifeTime',husband:'husbandTime',together:'togetherTime'};
 const eventLabel=(text,when='')=>[when,String(text).replace(/\s+/g,' ').trim()].filter(Boolean).join(' ');
-function detailHeader(title,exists,onEdit,onDelete){
- const head=el('div','entryHead'),actions=el('div','entryActions');
- const edit=el('button','ghost entryEdit',exists?'수정':'등록');edit.type='button';edit.setAttribute('aria-label',title+' '+edit.textContent);edit.onclick=onEdit;actions.append(edit);
- if(exists){const del=el('button','entryDelete','삭제');del.type='button';del.setAttribute('aria-label',title+' 삭제');del.onclick=async()=>{if(del.disabled)return;del.disabled=edit.disabled=true;try{await onDelete()}finally{del.disabled=edit.disabled=false}};actions.append(del)}
- head.append(el('div','eyebrow',title),actions);return head;
+function detailRow(title,value,cls,onEdit,onDelete){
+ const row=el('div','detailRow '+cls),content=el('div','detailValue',value),actions=el('div','entryActions');
+ const edit=el('button','ghost entryEdit','수정');edit.type='button';edit.setAttribute('aria-label',title+' 수정');edit.onclick=onEdit;
+ const del=el('button','entryDelete','삭제');del.type='button';del.setAttribute('aria-label',title+' 삭제');del.onclick=async()=>{if(del.disabled)return;del.disabled=edit.disabled=true;try{await onDelete()}finally{del.disabled=edit.disabled=false}};
+ actions.append(edit,del);row.append(content,actions);return row;
 }
 async function removeEntry(k,kind){
  const isShift=kind==='shift',entry=isShift?'굥 근무':eventFields[kind][0]+' 일정';
@@ -52,21 +52,20 @@ function render(){
  }
  $('workDays').textContent=work+'일';$('offDays').textContent='휴무 '+off+'일';$('recoveryDays').textContent='야빠 '+recovery+'일';$('hours').textContent=hours+'h';$('dayHours').textContent=dayHours+'h';$('nightHours').textContent=nightHours+'h';$('dayDays').textContent=dayDays+'일 근무';$('nightDays').textContent=nightDays+'일 근무';$('unknownDays').textContent='미등록 '+(last.getDate()-work-off-recovery)+'일';$('summaryTitle').textContent=`${view.getMonth()+1}월 굥 근무 현황`;
  $('selectedTitle').textContent=ko(parse(selected));const v=data[selected]||{},box=$('detailBody');box.replaceChildren();
- const dateKey=selected;
- if(filter!=='schedule'){
-  const workCard=el('div','detailcard shiftcard '+(v.wifeShift||'')),exists=!!labels[v.wifeShift];
-  workCard.append(detailHeader('굥 근무',exists,()=>openShiftEditor(dateKey),()=>removeEntry(dateKey,'shift')),
-    el('strong','',exists?labels[v.wifeShift]+' · '+time(v.wifeShift,v.wifeMode):'근무 미등록'));
-  if(shifts[v.wifeShift])workCard.append(el('p','small',v.wifeMode==='noOt'?'잔업 없음 · 8시간':'기본 · 12시간'));
-  box.append(workCard);
+ const dateKey=selected,hasShift=!!labels[v.wifeShift];
+ $('dayWorkOpen').hidden=filter==='schedule'||hasShift;
+ $('dayWorkOpen').onclick=()=>openShiftEditor(dateKey);
+ if(filter!=='schedule'&&hasShift){
+  const value=labels[v.wifeShift]+' · '+time(v.wifeShift,v.wifeMode||'base')+(shifts[v.wifeShift]?' · '+(v.wifeMode==='noOt'?'8시간 (잔업 없음)':'12시간'):'');
+  box.append(detailRow('굥 근무',value,v.wifeShift,()=>openShiftEditor(dateKey),()=>removeEntry(dateKey,'shift')));
  }
  if(filter!=='work'){
   for(const [cls,[person,field]] of Object.entries(eventFields)){
-   const card=el('div','detailcard '+cls),exists=!!v[field];
-   card.append(detailHeader(person+' 일정',exists,()=>openEditor(cls,dateKey,true),()=>removeEntry(dateKey,cls)),el('p','',v[field]?eventLabel(v[field],v[timeFields[cls]]):'등록된 일정 없음'));
-   box.append(card);
+   if(!String(v[field]||'').trim())continue;
+   box.append(detailRow(person+' 일정',eventLabel(v[field],v[timeFields[cls]]),cls,()=>openEditor(cls,dateKey,true),()=>removeEntry(dateKey,cls)));
   }
  }
+ if(!box.childElementCount)box.append(el('p','small detailEmpty',filter==='work'?'등록된 근무 없음':filter==='schedule'?'등록된 일정 없음':'등록된 일정 및 근무 없음'));
 
 }
 for(const b of document.querySelectorAll('[data-view]'))b.onclick=()=>{filter=b.dataset.view;render()};
