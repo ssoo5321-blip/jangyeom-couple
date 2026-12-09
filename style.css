@@ -132,3 +132,6 @@ dialog,button,input,select,textarea{font-family:inherit}
 /* v3.2: set the actual font on every HTML text element, including calendar buttons and dynamically inserted schedule entries. Keep size, weight and colors. */
 :root,body,body :where(*):not(svg):not(svg *){font-family:var(--app-font,system-ui,-apple-system,'Malgun Gothic',sans-serif)!important}
 :root[data-font]:not([data-font=system]),:root[data-font]:not([data-font=system]) body :where(*){font-synthesis:weight}
+
+.updateCheck{display:block;margin:8px auto 0;font-size:.78rem;opacity:.85;padding:6px 12px;}
+#updateStatus:empty{display:none;}

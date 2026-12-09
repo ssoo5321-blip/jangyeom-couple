@@ -1,5 +1,44 @@
-const CACHE='our-two-shell-v32';
-const ASSETS=['./','./index.html','./style.css','./style.css?v=32','./app.js','./app.js?v=32','./config.js','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
-self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS.map(a=>new Request(a,{cache:'reload'})))));self.skipWaiting()});
-self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('our-two-shell-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
-self.addEventListener('fetch',e=>{const u=new URL(e.request.url);if(e.request.method!=='GET'||u.origin!==location.origin||!ASSETS.some(a=>new URL(a,self.registration.scope).href===u.href))return;e.respondWith(fetch(e.request,{cache:'no-cache'}).then(r=>{if(r.ok){const copy=r.clone();caches.open(CACHE).then(c=>c.put(e.request,copy))}return r}).catch(()=>caches.match(e.request)))});
+const CACHE='our-two-shell-v33';
+const REQUIRED=['./index.html','./style.css?v=33','./app.js?v=33','./config.js'];
+const OPTIONAL=['./manifest.webmanifest','./icon-192.png','./icon-512.png'];
+const absolute=p=>new URL(p,self.registration.scope).href;
+const shell=absolute('./index.html');
+const required=REQUIRED.map(absolute), optional=OPTIONAL.map(absolute);
+self.addEventListener('install',event=>{
+ event.waitUntil((async()=>{
+  const cache=await caches.open(CACHE);
+  await cache.addAll(required.map(url=>new Request(url,{cache:'reload'})));
+  await Promise.allSettled(optional.map(url=>cache.add(new Request(url,{cache:'reload'}))));
+  await self.skipWaiting();
+ })());
+});
+self.addEventListener('message',event=>{if(event.data?.type==='SKIP_WAITING')event.waitUntil(self.skipWaiting());});
+self.addEventListener('activate',event=>{
+ event.waitUntil((async()=>{
+  const keys=await caches.keys();
+  await Promise.all(keys.filter(k=>k.startsWith('our-two-shell-')&&k!==CACHE).map(k=>caches.delete(k)));
+  await self.clients.claim();
+ })());
+});
+self.addEventListener('fetch',event=>{
+ const req=event.request,u=new URL(req.url),scope=new URL(self.registration.scope);
+ if(req.method!=='GET'||u.origin!==scope.origin||!u.pathname.startsWith(scope.pathname))return;
+ const isPage=req.mode==='navigate'&&(u.pathname===scope.pathname||u.pathname===new URL(shell).pathname);
+ const asset=required.includes(u.href)||optional.includes(u.href);
+ if(!isPage&&!asset)return;
+ event.respondWith((async()=>{
+  const cache=await caches.open(CACHE);
+  if(isPage){
+   try{
+    const response=await fetch(req,{cache:'no-store'});
+    if(response.ok){try{await cache.put(shell,response.clone());}catch{}return response;}
+    if(response.status<500)return response;
+   }catch{}
+   return await cache.match(shell)||Response.error();
+  }
+  // Versioned assets are installed together; unversioned config is network-first.
+  if(u.search){const cached=await cache.match(req);if(cached)return cached;}
+  try{const response=await fetch(req,{cache:'no-cache'});if(response.ok){try{await cache.put(req,response.clone());}catch{}}return response;}
+  catch{return await cache.match(req)||Response.error();}
+ })());
+});

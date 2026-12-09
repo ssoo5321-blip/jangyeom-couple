@@ -1,4 +1,45 @@
-<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="only light"><meta name="theme-color" content="#eff0f2"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-192.png"><link rel="stylesheet" href="style.css?v=32"><meta name="apple-mobile-web-app-title" content="굥이와 택이"><title>굥이와 택이</title></head><body><main>
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="only light"><meta name="theme-color" content="#eff0f2"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-192.png"><link rel="stylesheet" href="style.css?v=33"><meta name="apple-mobile-web-app-title" content="굥이와 택이"><title>굥이와 택이</title><script>
+// Check updates independently of Firebase or the main module.
+(()=>{
+ if(!('serviceWorker' in navigator)||location.protocol==='file:')return;
+ const sw=navigator.serviceWorker; let reg, checking, lastCheck=0, changed=false, reloading=false;
+ const boot=Date.now(), hadController=!!sw.controller;
+ function status(text){const el=document.getElementById('updateStatus');if(el)el.textContent=text;}
+ function reload(){if(reloading)return;reloading=true;const u=new URL(location.href);u.searchParams.set('refresh',String(Date.now()));location.replace(u.href);}
+ sw.addEventListener('controllerchange',()=>{
+  changed=true;
+  if(hadController&&Date.now()-boot<10000&&!document.querySelector('dialog[open]')&&document.visibilityState==='visible')reload();
+  else status('새 버전이 준비되었습니다. 최신 버전 확인을 눌러 주세요.');
+ });
+ async function check(force=false){
+  if(checking)return checking;
+  if(!force&&Date.now()-lastCheck<30000)return;
+  lastCheck=Date.now();
+  checking=(async()=>{reg=await sw.register('./sw.js',{updateViaCache:'none'});if(reg.waiting)reg.waiting.postMessage({type:'SKIP_WAITING'});await reg.update();})();
+  try{await checking;}finally{checking=null;}
+ }
+ function quiet(){check().catch(()=>{});}
+ quiet();window.addEventListener('pageshow',quiet);window.addEventListener('online',quiet);
+ document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')quiet();});
+ window.addEventListener('DOMContentLoaded',()=>{
+  const btn=document.getElementById('updateCheck');if(!btn)return;
+  if(changed)status('새 버전이 준비되었습니다. 최신 버전 확인을 눌러 주세요.');
+  btn.addEventListener('click',async()=>{
+   btn.disabled=true;status('최신 버전 확인 중…');
+   try{
+    if(!navigator.onLine)throw new Error('offline');
+    await check(true);
+    const worker=reg.installing||reg.waiting;
+    if(worker){await new Promise((resolve,reject)=>{
+     let timer;const done=()=>{if(worker.state==='activated'||worker.state==='redundant'){clearTimeout(timer);worker.removeEventListener('statechange',done);worker.state==='activated'?resolve():reject(new Error('update failed'));}};
+     timer=setTimeout(()=>{worker.removeEventListener('statechange',done);reject(new Error('timeout'));},15000);worker.addEventListener('statechange',done);done();
+    });}
+    reload();
+   }catch(e){status('업데이트를 확인하지 못했습니다. 인터넷 연결 후 다시 시도해 주세요.');btn.disabled=false;}
+  });
+ });
+})();
+</script></head><body><main>
 <header><div><div class="eyebrow">우리 둘의 하루, 함께하는 일정</div><h1 class="brand"><span class="gyong">굥이</span><span class="join">와</span> <span class="taek">택이</span></h1></div><div class="headerActions"><button id="themeOpen" class="ghost settingsIcon" type="button" aria-label="테마 및 글씨체 설정" title="테마 및 글씨체 설정" aria-haspopup="dialog" aria-controls="themeDialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"/><path d="m9.4 3-.5 2.3-1.6.9-2.2-.7-2.1 3.6 1.7 1.6v1.9L3 14.2l2.1 3.6 2.2-.7 1.6.9.5 2.3h4.2l.5-2.3 1.6-.9 2.2.7 2.1-3.6-1.7-1.6v-1.9L20 9.1l-2.1-3.6-2.2.7-1.6-.9-.5-2.3Z" transform="translate(.5 .3)"/></svg></button><button id="install" class="ghost">앱 설치</button><button id="account" class="ghost">계정</button></div></header>
 <div id="status" class="status" role="status">연결 확인 중</div>
 <section id="auth" class="panel" hidden><h2>부부 전용 로그인</h2><form id="login"><label>이메일<input id="email" type="email" autocomplete="username" required></label><label>비밀번호<input id="password" type="password" autocomplete="current-password" required></label><button class="primary" type="submit">로그인</button></form><p class="small">Firebase에서 미리 등록한 두 계정만 사용합니다.</p></section>
@@ -12,4 +53,4 @@
 <dialog id="weekly"><form id="weekForm"><div class="sectionhead"><h2>굥 주간 근무 등록</h2><button type="button" class="close" data-close="weekly" aria-label="닫기">×</button></div><label>등록할 주의 날짜 (일요일~토요일)<input id="weekDate" type="date" required></label><p class="small" id="weekRange"></p><label>기본 근무 유형<select id="weekShift"><option value="day">주간</option><option value="evening">오후</option><option value="night">야간</option></select></label><p class="small">기본 12시간 · 잔업 없음·휴무·야빠인 날만 체크하세요.</p><div id="weekRows"></div><p id="weekTotal" class="small"></p><p class="warning">저장 시 해당 주의 굥 근무 7일이 덮어써집니다. 굥·택·함께 일반 일정은 유지됩니다.</p><button class="primary full" type="submit">7일 근무 저장</button><button type="button" id="singleWorkOpen" class="ghost full singleWork">선택한 날짜만 근무 등록·수정</button></form></dialog>
 <dialog id="editor"><form id="editForm"><div class="sectionhead"><h2 id="editTitle">일정 등록</h2><button class="close" type="button" data-close="editor" aria-label="닫기">×</button></div><label>누구의 일정인가요?<select id="editPerson"><option value="husband">택</option><option value="wife">굥</option><option value="together">함께</option></select></label><label>날짜<input id="editDate" type="date" required></label><label>시간 (선택)<input id="eventTime" type="text" maxlength="40" placeholder="예: 15:30 또는 15:30~17:00"></label><label>일정<textarea id="eventMemo" required maxlength="1000" rows="3" placeholder="약속, 현장, 개인 일정 등"></textarea></label><p class="small">새 일정은 기존 일정에 추가됩니다. 등록된 일정은 날짜 상세 화면에서 개별 수정·삭제할 수 있습니다.</p><button type="submit" class="primary full">일정 저장</button></form></dialog>
 <dialog id="shiftEditor"><form id="shiftForm"><div class="sectionhead"><h2 id="shiftTitle">굥 근무 수정</h2><button class="close" type="button" data-close="shiftEditor" aria-label="닫기">×</button></div><label>근무 유형<select id="wifeShift"><option value="">미정 / 삭제</option><option value="day">주간</option><option value="evening">오후</option><option value="night">야간</option><option value="off">휴무</option><option value="recovery">야빠</option></select></label><label id="wifeModeWrap" class="checkline"><input type="checkbox" id="wifeMode"><span>잔업 없음 (8시간)</span></label><p id="editTime" class="small"></p><button type="submit" class="primary full">근무 저장</button></form></dialog>
-<dialog id="themeDialog"><div class="sectionhead"><h2>테마 · 글씨체</h2><button type="button" class="close" data-close="themeDialog" aria-label="닫기">×</button></div><div class="themeChoices"><button type="button" data-theme-choice="gray">연그레이</button><button type="button" data-theme-choice="blue">하늘색</button><button type="button" data-theme-choice="beige">베이지</button></div><section class="fontSettings" aria-labelledby="fontTitle"><h3 id="fontTitle">글씨체 선택</h3><label class="fontLabel" for="fontChoice">앱 전체 글씨체</label><select id="fontChoice"><option value="system">기본 글씨체</option><option value="gowun">고운돋움</option><option value="nanum">나눔스퀘어라운드</option><option value="jua">배민 주아체</option><option value="dongle">동글체</option><option value="gaegu">개구체</option><option value="poor">푸어스토리</option><option value="yeon">배민 연성체</option><option value="single">싱글데이</option><option value="pretendard">프리텐다드</option><option value="gamja">감자꽃</option></select><div class="fontPreview" aria-label="글씨체 미리보기"><strong class="fontPreviewTitle">굥이와 택이</strong><div>우리 둘의 하루, 함께하는 일정</div><div class="fontPreviewCalendar">12월 25일 · 주간 · 저녁 약속</div></div><p id="fontStatus" class="small" role="status" aria-live="polite"></p></section><p id="settingsStatus" class="small" role="status" aria-live="polite"></p><button id="settingsApply" type="button" class="primary settingsApply">적용하기</button><p class="small">선택하면 미리 적용됩니다. 설정은 이 기기에 저장됩니다. <span class="settingsVersion">v3.2</span></p></dialog><script type="module" src="app.js?v=32"></script></body></html>
+<dialog id="themeDialog"><div class="sectionhead"><h2>테마 · 글씨체</h2><button type="button" class="close" data-close="themeDialog" aria-label="닫기">×</button></div><div class="themeChoices"><button type="button" data-theme-choice="gray">연그레이</button><button type="button" data-theme-choice="blue">하늘색</button><button type="button" data-theme-choice="beige">베이지</button></div><section class="fontSettings" aria-labelledby="fontTitle"><h3 id="fontTitle">글씨체 선택</h3><label class="fontLabel" for="fontChoice">앱 전체 글씨체</label><select id="fontChoice"><option value="system">기본 글씨체</option><option value="gowun">고운돋움</option><option value="nanum">나눔스퀘어라운드</option><option value="jua">배민 주아체</option><option value="dongle">동글체</option><option value="gaegu">개구체</option><option value="poor">푸어스토리</option><option value="yeon">배민 연성체</option><option value="single">싱글데이</option><option value="pretendard">프리텐다드</option><option value="gamja">감자꽃</option></select><div class="fontPreview" aria-label="글씨체 미리보기"><strong class="fontPreviewTitle">굥이와 택이</strong><div>우리 둘의 하루, 함께하는 일정</div><div class="fontPreviewCalendar">12월 25일 · 주간 · 저녁 약속</div></div><p id="fontStatus" class="small" role="status" aria-live="polite"></p></section><p id="settingsStatus" class="small" role="status" aria-live="polite"></p><button id="settingsApply" type="button" class="primary settingsApply">적용하기</button><p class="small">선택하면 미리 적용됩니다. 설정은 이 기기에 저장됩니다. <span class="settingsVersion">v3.3</span></p><button id="updateCheck" type="button" class="ghost updateCheck">최신 버전 확인</button><p id="updateStatus" class="small" role="status" aria-live="polite"></p></dialog><script type="module" src="app.js?v=33"></script></body></html>
