@@ -125,3 +125,6 @@ dialog,button,input,select,textarea{font-family:inherit}
 .headerActions #themeOpen.settingsIcon{display:inline-flex;align-items:center;justify-content:center;flex:0 0 38px;width:38px;height:38px;min-width:38px;min-height:38px;padding:0;border:0;background:transparent;box-shadow:none;border-radius:10px;color:var(--accent)}
 .headerActions #themeOpen.settingsIcon svg{display:block;width:20px;height:20px;pointer-events:none}
 .headerActions #themeOpen.settingsIcon:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+
+/* v3.1 */
+.settingsApply{display:block;width:100%;margin-top:8px;min-height:40px}.settingsVersion{opacity:.65;font-size:10px}.themeChoices button[aria-pressed=true]{outline:2px solid var(--accent);outline-offset:2px}.fontPreview{font-family:var(--app-font,system-ui,-apple-system,'Malgun Gothic',sans-serif)}
