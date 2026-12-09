@@ -106,7 +106,7 @@ function receiveItems(items){memoItems=items;itemsReady=true;renderNotes()}
 function readDemoItems(){try{return JSON.parse(localStorage.getItem(itemsKey)||'[]')}catch{return []}}
 function renderNotes(){const ready=legacyReady&&itemsReady;noteInput.disabled=noteButton.disabled=!ready;const list=$('noteList');list.replaceChildren();const entries=[...(noteLegacy.trim()?[{id:'legacy',text:noteLegacy}]:[]),...memoItems];$('noteCount').textContent=entries.length+'개';$('noteStatus').textContent=ready?'등록·삭제 시 실시간 공유됩니다.':'메모 연결 중';if(ready&&!entries.length)list.append(el('p','small','등록된 메모가 없습니다.'));for(const item of entries){const row=el('div','memoRow'),text=el('span','memoContent',item.text),del=el('button','memoDelete','×');del.type='button';del.setAttribute('aria-label',item.text+' 메모 삭제');del.disabled=!ready;del.onclick=async()=>{if(!confirm('이 메모를 삭제할까요?'))return;del.disabled=true;try{if(demo){if(item.id==='legacy'){if((localStorage.getItem(noteKey)||'')!==item.text)throw new Error('메모가 변경됐습니다.');localStorage.setItem(noteKey,'');receiveNote('')}else{const next=readDemoItems().filter(x=>x.id!==item.id);localStorage.setItem(itemsKey,JSON.stringify(next));receiveItems(next)}}else{if(!user||!remote)throw new Error('로그인 후 삭제하세요.');if(item.id==='legacy')await remote.saveNote('',item.text);else await remote.deleteMemo(item.id)}}catch(e){alert('메모 삭제 실패: '+e.message)}finally{del.disabled=false}};row.append(text,del);list.append(row)}}
 runForm($('noteForm'),async()=>{if(!legacyReady||!itemsReady)throw new Error('메모 연결을 확인하세요.');const value=noteInput.value.trim();if(!value)return;if(value.length>5000)throw new Error('메모가 너무 깁니다.');if(demo){const next=[...readDemoItems(),{id:crypto.randomUUID(),text:value}];localStorage.setItem(itemsKey,JSON.stringify(next));receiveItems(next)}else{if(!user||!remote)throw new Error('로그인 후 등록하세요.');await remote.addMemo(value)}noteInput.value=''});
-// v3.1 settings: explicit apply, local storage and retry.
+// v3.2 settings: explicit app-wide font, actual calendar text loading, alternate CDN.
 const themeKey='jangyeom-theme-v2',fontKey='jangyeom-font-v1';
 const fontCatalog=Object.freeze({"gowun":{"family":"Gowun Dodum","url":"https://fonts.googleapis.com/css2?family=Gowun+Dodum&display=swap"},"nanum":{"family":"NanumSquareRound","url":"https://cdn.jsdelivr.net/gh/innks/NanumSquareRound@master/nanumsquareround.css"},"jua":{"family":"Jua","url":"https://fonts.googleapis.com/css2?family=Jua&display=swap"},"dongle":{"family":"Dongle","url":"https://fonts.googleapis.com/css2?family=Dongle:wght@400;700&display=swap"},"gaegu":{"family":"Gaegu","url":"https://fonts.googleapis.com/css2?family=Gaegu:wght@400;700&display=swap"},"poor":{"family":"Poor Story","url":"https://fonts.googleapis.com/css2?family=Poor+Story&display=swap"},"yeon":{"family":"Yeon Sung","url":"https://fonts.googleapis.com/css2?family=Yeon+Sung&display=swap"},"single":{"family":"Single Day","url":"https://fonts.googleapis.com/css2?family=Single+Day&display=swap"},"pretendard":{"family":"Pretendard","url":"https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.min.css"},"gamja":{"family":"Gamja Flower","url":"https://fonts.googleapis.com/css2?family=Gamja+Flower&display=swap"}});
 const root=document.documentElement,fontFallback="system-ui,-apple-system,'Malgun Gothic',sans-serif";
@@ -114,26 +114,42 @@ const fontLinks=new Map();let fontRevision=0,selectedTheme='gray',selectedFont='
 function readSetting(k,fallback){try{return localStorage.getItem(k)||fallback}catch{return fallback}}
 function saveSettings(){try{localStorage.setItem(themeKey,selectedTheme);localStorage.setItem(fontKey,selectedFont);return true}catch{return false}}
 function applyTheme(value){selectedTheme=['gray','blue','beige'].includes(value)?value:'gray';root.dataset.theme=selectedTheme;for(const b of document.querySelectorAll('[data-theme-choice]'))b.setAttribute('aria-pressed',String(b.dataset.themeChoice===selectedTheme))}
-function loadFontSheet(value){
- if(fontLinks.has(value))return fontLinks.get(value);
- const promise=new Promise((resolve,reject)=>{const link=document.createElement('link');link.rel='stylesheet';link.href=fontCatalog[value].url;const fail=()=>{clearTimeout(timer);link.remove();reject(new Error('font stylesheet unavailable'))};const timer=setTimeout(fail,12000);link.onload=()=>{clearTimeout(timer);resolve()};link.onerror=fail;document.head.append(link)});
- fontLinks.set(value,promise);promise.catch(()=>fontLinks.delete(value));return promise;
+const alternativeFonts={gowun:'gowun-dodum',jua:'jua',dongle:'dongle',gaegu:'gaegu',poor:'poor-story',yeon:'yeon-sung',single:'single-day',gamja:'gamja-flower'};
+function fontSources(value){const sources=[fontCatalog[value].url];if(alternativeFonts[value])sources.push(`https://cdn.jsdelivr.net/npm/@fontsource/${alternativeFonts[value]}/400.css`);if(value==='pretendard')sources.push('https://cdnjs.cloudflare.com/ajax/libs/pretendard/1.3.9/static/pretendard.css');return sources}
+function loadFontSheet(url){
+ if(fontLinks.has(url))return fontLinks.get(url);
+ const promise=new Promise((resolve,reject)=>{const link=document.createElement('link');link.rel='stylesheet';link.href=url;const fail=()=>{clearTimeout(timer);link.remove();reject(new Error('font stylesheet unavailable'))};const timer=setTimeout(fail,8000);link.onload=()=>{clearTimeout(timer);resolve(link)};link.onerror=fail;document.head.append(link)});
+ fontLinks.set(url,promise);promise.catch(()=>fontLinks.delete(url));return promise;
+}
+function fontSample(){
+ const common='굥이와 택이 주간 오후 야간 휴무 야빠 일정 메모 저녁 약속 현장 공사 월 화 수 목 금 토 일 0123456789';
+ const text=Array.from(document.querySelectorAll('#calendar .eventtag,#calendar .shiftmini,#detail .detailValue,.memoContent,.monthrow')).map(n=>n.textContent).join(' ');
+ return [...new Set((common+' '+text).replace(/\s+/g,' '))].slice(0,400).join('');
+}
+function fontTimeout(p,ms){let timer;return Promise.race([p,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('font timeout')),ms)})]).finally(()=>clearTimeout(timer))}
+async function verifyFont(family){
+ if(!document.fonts)throw new Error('font API unavailable');
+ const sample=fontSample();
+ for(const weight of [400,700]){const spec=`${weight} 16px "${family}"`;const faces=await fontTimeout(document.fonts.load(spec,sample),10000);if(!faces.length||!document.fonts.check(spec,sample))throw new Error('font unavailable')}
 }
 async function applyFont(value){
  selectedFont=Object.prototype.hasOwnProperty.call(fontCatalog,value)?value:'system';const revision=++fontRevision,choice=$('fontChoice'),status=$('fontStatus');choice.value=selectedFont;root.dataset.font=selectedFont;
  if(selectedFont==='system'){root.style.removeProperty('--app-font');status.textContent='기본 글씨체 적용됨';return true}
- const family=fontCatalog[selectedFont].family;
- root.style.setProperty('--app-font',`"${family}",${fontFallback}`);status.textContent='웹폰트 불러오는 중…';
- try{await loadFontSheet(selectedFont);if(revision!==fontRevision)return false;
-  if(document.fonts){const faces=await Promise.race([document.fonts.load(`400 16px "${family}"`,'굥이와 택이'),new Promise((_,reject)=>setTimeout(()=>reject(new Error('font timeout')),15000))]);if(!faces.length)throw new Error('font unavailable')}
-  if(revision!==fontRevision)return false;status.textContent='선택한 글씨체 적용됨';return true;
- }catch{if(revision===fontRevision)status.textContent='웹폰트 연결 실패. 인터넷 연결 후 적용하기를 다시 눌러 주세요.';return false}
+ const key=selectedFont,family=fontCatalog[key].family;
+ root.style.setProperty('--app-font',`"${family}",${fontFallback}`);status.textContent='달력과 일정 글씨체 불러오는 중…';
+ for(const url of fontSources(key)){
+  let link;try{link=await loadFontSheet(url);if(revision!==fontRevision)return false;await verifyFont(family);if(revision!==fontRevision)return false;
+   status.textContent='달력·근무·일정 글씨체 적용됨';return true;
+  }catch{if(revision!==fontRevision)return false;if(link){link.remove();fontLinks.delete(url)}}
+ }
+ if(revision===fontRevision){root.style.removeProperty('--app-font');status.textContent='웹폰트 연결 실패: 기본 글씨체로 표시 중. 인터넷 연결 후 다시 적용해 주세요.'}return false;
 }
 applyTheme(readSetting(themeKey,'gray'));applyFont(readSetting(fontKey,'system'));
 $('themeOpen').onclick=()=>{$('settingsStatus').textContent='';$('themeDialog').showModal()};
 for(const b of document.querySelectorAll('[data-theme-choice]'))b.onclick=()=>{applyTheme(b.dataset.themeChoice);saveSettings();$('settingsStatus').textContent='테마 변경됨'};
-$('fontChoice').addEventListener('change',e=>{applyFont(e.target.value);saveSettings();$('settingsStatus').textContent=''});
-$('settingsApply').onclick=async()=>{const button=$('settingsApply');button.disabled=true;applyTheme(selectedTheme);const pending=applyFont($('fontChoice').value);const saved=saveSettings();$('settingsStatus').textContent='설정 적용 중…';try{const ok=await pending;if(ok&&saved){$('settingsStatus').textContent='설정 저장 완료';$('themeDialog').close()}else $('settingsStatus').textContent=!saved?'기기 저장소를 사용할 수 없습니다. 현재 화면에만 반영됩니다.':'선택값은 저장되었습니다. 웹폰트 연결 후 다시 적용해 주세요.'}finally{button.disabled=false}};
+let pendingFont=null,pendingValue=null;
+$('fontChoice').addEventListener('change',e=>{pendingValue=e.target.value;pendingFont=applyFont(pendingValue);saveSettings();$('settingsStatus').textContent=''});
+$('settingsApply').onclick=async()=>{const button=$('settingsApply');button.disabled=true;applyTheme(selectedTheme);const value=$('fontChoice').value;const pending=pendingFont&&pendingValue===value?pendingFont:applyFont(value);pendingFont=null;pendingValue=null;const saved=saveSettings();$('settingsStatus').textContent='설정 적용 중…';try{const ok=await pending;if(ok&&saved){$('settingsStatus').textContent='설정 저장 완료';$('themeDialog').close()}else $('settingsStatus').textContent=!saved?'기기 저장소를 사용할 수 없습니다. 현재 화면에만 반영됩니다.':'선택값은 저장되었습니다. 웹폰트 연결 후 다시 적용해 주세요.'}finally{button.disabled=false}};
 window.addEventListener('online',()=>{if(selectedFont!=='system')applyFont(selectedFont)});
 let installPrompt=null;window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e});window.addEventListener('appinstalled',()=>{$('install').hidden=true;installPrompt=null});if(matchMedia('(display-mode: standalone)').matches||navigator.standalone)$('install').hidden=true;
 $('install').onclick=async()=>{if(installPrompt){const p=installPrompt;installPrompt=null;await p.prompt();await p.userChoice}else alert('안드로이드: Chrome 메뉴 → 홈 화면에 추가 또는 앱 설치\n아이폰: Safari 공유 버튼 → 홈 화면에 추가\nPC: Chrome 또는 Edge 메뉴 → 앱 설치')};
