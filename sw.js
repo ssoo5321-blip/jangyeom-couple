@@ -1,5 +1,6 @@
-const CACHE='our-two-shell-v33';
-const REQUIRED=['./index.html','./style.css?v=33','./app.js?v=33','./config.js'];
+const CACHE='our-two-shell-v34';
+const REQUIRED=['./index.html','./style.css?v=34','./app.js?v=34','./config.js'];
+const FONT_CACHE='our-two-fonts-v1';
 const OPTIONAL=['./manifest.webmanifest','./icon-192.png','./icon-512.png'];
 const absolute=p=>new URL(p,self.registration.scope).href;
 const shell=absolute('./index.html');
@@ -25,6 +26,13 @@ self.addEventListener('fetch',event=>{
  if(req.method!=='GET'||u.origin!==scope.origin||!u.pathname.startsWith(scope.pathname))return;
  const isPage=req.mode==='navigate'&&(u.pathname===scope.pathname||u.pathname===new URL(shell).pathname);
  const asset=required.includes(u.href)||optional.includes(u.href);
+ const isFont=u.pathname.startsWith(new URL('./fonts/',self.registration.scope).pathname)&&/\.(ttf|woff2)$/.test(u.pathname);
+ if(isFont){
+  event.respondWith((async()=>{
+   const cache=await caches.open(FONT_CACHE);const hit=await cache.match(req);if(hit)return hit;
+   const response=await fetch(req);if(response.ok){try{await cache.put(req,response.clone())}catch{}}return response;
+  })());return;
+ }
  if(!isPage&&!asset)return;
  event.respondWith((async()=>{
   const cache=await caches.open(CACHE);
