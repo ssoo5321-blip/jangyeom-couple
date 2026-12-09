@@ -107,3 +107,21 @@ body{background:var(--page)}.brand{white-space:nowrap;display:block;font-size:cl
 #calendar .cell:is(.sun,.holiday) .num,.weekdays span:first-child,.holidayTitle{color:#c52222;-webkit-text-fill-color:currentColor}
 #calendar .cell.isToday:is(.sun,.holiday) .num{background:#ffe0e0;color:#b42318;-webkit-text-fill-color:currentColor}
 @media(prefers-color-scheme:dark){#calendar .cell:is(.sun,.holiday) .num,.weekdays span:first-child,.holidayTitle{color:#ff9393;-webkit-text-fill-color:currentColor}#calendar .cell.isToday:is(.sun,.holiday) .num{background:#ffe0e0;color:#b42318;-webkit-text-fill-color:currentColor}}
+
+/* v2.9: font selection changes typography only, preserving calendar layout and colors. */
+:root{font-family:var(--app-font,system-ui,-apple-system,'Malgun Gothic',sans-serif)}
+:root:not([data-font=system])[data-font]{font-synthesis:weight}
+dialog,button,input,select,textarea{font-family:inherit}
+.fontSettings{margin-top:18px;padding-top:12px;border-top:1px solid var(--line)}
+.fontSettings h3{margin:0 0 8px;font-size:15px}
+.fontSettings .fontLabel{margin:0 0 4px}
+.fontSettings select{margin:0}
+.fontPreview{margin-top:10px;padding:14px 10px;border:1px solid var(--line);border-radius:12px;background:var(--soft);text-align:center;line-height:1.55;font-size:14px;overflow-wrap:anywhere}
+.fontPreviewTitle{display:block;font-size:23px;margin-bottom:4px}
+.fontPreviewCalendar{font-size:11px;margin-top:7px;color:var(--muted)}
+#fontStatus{min-height:1.5em}
+
+/* v3.0: compact settings entry in the existing header; options stay in the dialog. */
+.headerActions #themeOpen.settingsIcon{display:inline-flex;align-items:center;justify-content:center;flex:0 0 38px;width:38px;height:38px;min-width:38px;min-height:38px;padding:0;border:0;background:transparent;box-shadow:none;border-radius:10px;color:var(--accent)}
+.headerActions #themeOpen.settingsIcon svg{display:block;width:20px;height:20px;pointer-events:none}
+.headerActions #themeOpen.settingsIcon:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
