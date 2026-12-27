@@ -1,4 +1,4 @@
-const CACHE='our-two-shell-v35';
+const CACHE='our-two-shell-v35a';
 const REQUIRED=['./index.html','./style.css?v=35','./app.js?v=35','./config.js'];
 const FONT_CACHE='our-two-fonts-v1';
 const OPTIONAL=['./manifest.webmanifest','./icon-192.png','./icon-512.png'];
