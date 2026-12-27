@@ -106,9 +106,42 @@ function receiveItems(items){memoItems=items;itemsReady=true;renderNotes()}
 function readDemoItems(){try{return JSON.parse(localStorage.getItem(itemsKey)||'[]')}catch{return []}}
 function renderNotes(){const ready=legacyReady&&itemsReady;noteInput.disabled=noteButton.disabled=!ready;const list=$('noteList');list.replaceChildren();const entries=[...(noteLegacy.trim()?[{id:'legacy',text:noteLegacy}]:[]),...memoItems];$('noteCount').textContent=entries.length+'개';$('noteStatus').textContent=ready?'등록·삭제 시 실시간 공유됩니다.':'메모 연결 중';if(ready&&!entries.length)list.append(el('p','small','등록된 메모가 없습니다.'));for(const item of entries){const row=el('div','memoRow'),text=el('span','memoContent',item.text),del=el('button','memoDelete','×');del.type='button';del.setAttribute('aria-label',item.text+' 메모 삭제');del.disabled=!ready;del.onclick=async()=>{if(!confirm('이 메모를 삭제할까요?'))return;del.disabled=true;try{if(demo){if(item.id==='legacy'){if((localStorage.getItem(noteKey)||'')!==item.text)throw new Error('메모가 변경됐습니다.');localStorage.setItem(noteKey,'');receiveNote('')}else{const next=readDemoItems().filter(x=>x.id!==item.id);localStorage.setItem(itemsKey,JSON.stringify(next));receiveItems(next)}}else{if(!user||!remote)throw new Error('로그인 후 삭제하세요.');if(item.id==='legacy')await remote.saveNote('',item.text);else await remote.deleteMemo(item.id)}}catch(e){alert('메모 삭제 실패: '+e.message)}finally{del.disabled=false}};row.append(text,del);list.append(row)}}
 runForm($('noteForm'),async()=>{if(!legacyReady||!itemsReady)throw new Error('메모 연결을 확인하세요.');const value=noteInput.value.trim();if(!value)return;if(value.length>5000)throw new Error('메모가 너무 깁니다.');if(demo){const next=[...readDemoItems(),{id:crypto.randomUUID(),text:value}];localStorage.setItem(itemsKey,JSON.stringify(next));receiveItems(next)}else{if(!user||!remote)throw new Error('로그인 후 등록하세요.');await remote.addMemo(value)}noteInput.value=''});
-// v3.4: same-origin, full font files; no third-party stylesheets at runtime.
+// v3.5: existing fonts plus original Ownglyph files stored only on this device.
 const themeKey='jangyeom-theme-v2',fontKey='jangyeom-font-v1';
 const fontCatalog=Object.freeze({gowun:'gowun.ttf',nanum:'nanum.woff2',jua:'jua.ttf',dongle:'dongle.ttf',gaegu:'gaegu.ttf',poor:'poor.ttf',yeon:'yeon.ttf',single:'single.ttf',pretendard:'pretendard.woff2',gamja:'gamja.ttf'});
+const deviceFonts=Object.freeze({
+ 'own-bbang':{name:'온글잎 빵빵또박체',sha:'9830db5b0770138a1d02d1c083766a189b652845d5859d728716988a27bbe7c6'},
+ 'own-arumong':{name:'온글잎 아르몽체',sha:'b995a63f5884a6d13e1770c23f8c28e98eb7ab1c3771f9f47795816584eb58cc'}
+});
+const isDeviceFont=k=>Object.prototype.hasOwnProperty.call(deviceFonts,k);
+let fontDB;
+function getFontDB(){
+ if(fontDB)return fontDB;
+ fontDB=new Promise((resolve,reject)=>{
+  if(!window.indexedDB){reject(new Error('이 기기에서 파일 저장소를 지원하지 않습니다.'));return}
+  const req=indexedDB.open('jangyeom-device-fonts',1);
+  req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains('fonts'))req.result.createObjectStore('fonts')};
+  req.onsuccess=()=>{const db=req.result;db.onversionchange=()=>{db.close();fontDB=null};resolve(db)};
+  req.onerror=()=>reject(req.error);req.onblocked=()=>reject(new Error('다른 앱 창을 닫고 다시 시도해 주세요.'));
+ });fontDB.catch(()=>{fontDB=null});return fontDB;
+}
+async function fontStoreRequest(method,key){
+ const db=await getFontDB();return new Promise((resolve,reject)=>{
+  const req=db.transaction('fonts','readonly').objectStore('fonts')[method](...(key===undefined?[]:[key]));
+  req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
+ });
+}
+async function storeDeviceFont(k,file){
+ const db=await getFontDB();return new Promise((resolve,reject)=>{
+  const tx=db.transaction('fonts','readwrite');tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||new Error('파일 저장 실패'));
+  tx.objectStore('fonts').put(file,k);
+ });
+}
+async function refreshDeviceOptions(){
+ let keys=[];try{keys=await fontStoreRequest('getAllKeys')}catch{}
+ for(const [k,v] of Object.entries(deviceFonts)){const o=$('fontChoice').querySelector('option[value="'+k+'"]');o.disabled=!keys.includes(k);o.textContent=v.name+(o.disabled?' (미등록)':'')}
+ return keys;
+}
 const root=document.documentElement,fontFallback="system-ui,-apple-system,'Malgun Gothic',sans-serif";
 const loadedFonts=new Map();let fontRevision=0,selectedTheme='gray',selectedFont='system';
 function readSetting(k,fallback){try{return localStorage.getItem(k)||fallback}catch{return fallback}}
@@ -117,10 +150,13 @@ function applyTheme(value){selectedTheme=['gray','blue','beige'].includes(value)
 function fontTimeout(p,ms){let timer;return Promise.race([p,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('font timeout')),ms)})]).finally(()=>clearTimeout(timer))}
 function loadLocalFont(key){
  if(loadedFonts.has(key))return loadedFonts.get(key);
- const family=`CoupleFont-${key}`, url=new URL(`./fonts/${fontCatalog[key]}?v=1`,import.meta.url).href;
+ const family=`CoupleFont-${key}`;
  const promise=(async()=>{
   if(!document.fonts||!window.FontFace)throw new Error('font API unavailable');
-  const face=new FontFace(family,`url("${url}")`,{style:'normal',weight:'400'});
+  let source;
+  if(isDeviceFont(key)){const file=await fontStoreRequest('get',key);if(!file)throw new Error('폰트를 먼저 등록하세요.');source=await file.arrayBuffer()}
+  else{const url=new URL(`./fonts/${fontCatalog[key]}?v=1`,import.meta.url).href;source=`url("${url}")`}
+  const face=new FontFace(family,source,{style:'normal',weight:'400'});
   await fontTimeout(face.load(),30000);
   document.fonts.add(face);
   if(face.status!=='loaded')throw new Error('font decode failed');
@@ -129,22 +165,103 @@ function loadLocalFont(key){
  loadedFonts.set(key,promise);promise.catch(()=>loadedFonts.delete(key));return promise;
 }
 async function applyFont(value){
- selectedFont=Object.prototype.hasOwnProperty.call(fontCatalog,value)?value:'system';const revision=++fontRevision,choice=$('fontChoice'),status=$('fontStatus');choice.value=selectedFont;
+ selectedFont=(Object.prototype.hasOwnProperty.call(fontCatalog,value)||isDeviceFont(value))?value:'system';const revision=++fontRevision,choice=$('fontChoice'),status=$('fontStatus');choice.value=selectedFont;
  if(selectedFont==='system'){root.dataset.font='system';root.style.removeProperty('--app-font');status.textContent='기본 글씨체 적용됨';return true}
  const key=selectedFont;status.textContent='앱 전용 글씨체 불러오는 중…';
  try{
   const family=await loadLocalFont(key);if(revision!==fontRevision)return false;
   root.style.setProperty('--app-font',`"${family}",${fontFallback}`);root.dataset.font=key;
   status.textContent='달력·근무·일정 글씨체 적용됨 (앱 전용 폰트)';return true;
- }catch(error){if(revision!==fontRevision)return false;status.textContent='글씨체를 불러오지 못했습니다. fonts 폴더 배포와 인터넷 연결을 확인해 주세요.';console.warn('Local font load failed',key,error);return false}
+ }catch(error){if(revision!==fontRevision)return false;status.textContent=isDeviceFont(key)?'이 기기에 폰트 파일을 다시 등록해 주세요.':'글씨체를 불러오지 못했습니다. fonts 폴더 배포와 인터넷 연결을 확인해 주세요.';console.warn('Local font load failed',key,error);return false}
 }
-applyTheme(readSetting(themeKey,'gray'));applyFont(readSetting(fontKey,'system'));
+applyTheme(readSetting(themeKey,'gray'));
+const initialFont=readSetting(fontKey,'system');
+refreshDeviceOptions().then(keys=>{if(!fontRevision)applyFont(isDeviceFont(initialFont)&&!keys.includes(initialFont)?'system':initialFont)});
+$('localFontFiles').addEventListener('change',async e=>{
+ const input=e.target,files=Array.from(input.files||[]),msg=$('localFontStatus');if(!files.length)return;
+ input.disabled=true;const ok=[],errors=[];msg.textContent='폰트 확인 및 등록 중…';
+ try{
+  for(const file of files){
+   try{
+    if(file.size>30*1024*1024||!file.size)throw new Error('파일 크기가 올바르지 않습니다.');
+    const bytes=await file.arrayBuffer();
+    const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+    const k=Object.keys(deviceFonts).find(id=>deviceFonts[id].sha===hash);
+    if(!k)throw new Error('제공된 온글잎 원본 2종만 등록할 수 있습니다.');
+    const face=new FontFace('CoupleFont-check',bytes,{style:'normal',weight:'400'});await fontTimeout(face.load(),30000);
+    await storeDeviceFont(k,file);ok.push(k);
+   }catch(err){errors.push(file.name+': '+err.message)}
+  }
+  await refreshDeviceOptions();
+  if(ok.length){pendingValue=ok.at(-1);pendingFont=applyFont(pendingValue);const applied=await pendingFont;if(applied)saveSettings()}
+  msg.textContent=[ok.length?ok.length+'개 등록 완료. 이 기기에 저장되었습니다.':'',...errors].filter(Boolean).join(' · ');
+ }finally{input.disabled=false;input.value=''}
+});
 $('themeOpen').onclick=()=>{$('settingsStatus').textContent='';$('themeDialog').showModal()};
 for(const b of document.querySelectorAll('[data-theme-choice]'))b.onclick=()=>{applyTheme(b.dataset.themeChoice);saveSettings();$('settingsStatus').textContent='테마 변경됨'};
 let pendingFont=null,pendingValue=null;
 $('fontChoice').addEventListener('change',e=>{pendingValue=e.target.value;pendingFont=applyFont(pendingValue);saveSettings();$('settingsStatus').textContent=''});
 $('settingsApply').onclick=async()=>{const button=$('settingsApply');button.disabled=true;applyTheme(selectedTheme);const value=$('fontChoice').value;const pending=pendingFont&&pendingValue===value?pendingFont.then(ok=>ok||applyFont(value)):applyFont(value);pendingFont=null;pendingValue=null;const saved=saveSettings();$('settingsStatus').textContent='설정 적용 중…';try{const ok=await pending;if(ok&&saved){$('settingsStatus').textContent='설정 저장 완료';$('themeDialog').close()}else $('settingsStatus').textContent=!saved?'기기 저장소를 사용할 수 없습니다. 현재 화면에만 반영됩니다.':'선택값은 저장되었습니다. 앱 전용 폰트 파일을 확인한 뒤 다시 적용해 주세요.'}finally{button.disabled=false}};
 window.addEventListener('online',()=>{if(selectedFont!=='system')applyFont(selectedFont)});
+
+// v3.5: two fixed towns, current model conditions + seven-day forecast.
+const weatherLocations=[{name:'군산',lat:35.968,lon:126.7369},{name:'장항(서천군)',lat:36.010499,lon:126.700205}];
+const weatherCacheKey='jangyeom-weather-v1',weatherTTL=30*60*1000;
+let weatherSnapshot=null,weatherPending=null;
+function weatherText(code,day=true){
+ if(code===0)return [day?'☀️':'🌙','맑음'];
+ if(code===1||code===2)return ['🌤️','구름 조금'];
+ if(code===3)return ['☁️','흐림'];
+ if(code===45||code===48)return ['🌫️','안개'];
+ if([51,53,55,56,57].includes(code))return ['🌦️','이슬비'];
+ if([61,63,65,66,67,80,81,82].includes(code))return ['🌧️','비'];
+ if([71,73,75,77,85,86].includes(code))return ['❄️','눈'];
+ if([95,96,99].includes(code))return ['⛈️','뇌우'];
+ return ['—','정보 없음'];
+}
+const tempText=n=>typeof n==='number'&&Number.isFinite(n)?Math.round(n)+'°':'—';
+const rainText=n=>typeof n==='number'&&Number.isFinite(n)?Math.round(n)+'%':'—';
+const dateShort=s=>s.slice(5).replace('-','/');
+function validWeather(d){return Array.isArray(d)&&d.length===2&&d.every(w=>w&&typeof w.current?.time==='string'&&typeof w.current.temperature_2m==='number'&&Array.isArray(w.daily?.time)&&w.daily.time.length===7&&['weather_code','temperature_2m_max','temperature_2m_min','precipitation_probability_max'].every(k=>Array.isArray(w.daily[k])&&w.daily[k].length===7))}
+function renderWeather(snapshot,stale=false){
+ const {data:results,savedAt}=snapshot, cards=$('weatherCards'),forecasts=$('weatherForecast');cards.replaceChildren();forecasts.replaceChildren();
+ results.forEach((w,i)=>{
+  const loc=weatherLocations[i],c=w.current,d=w.daily,[icon,description]=weatherText(c.weather_code,c.is_day!==0);
+  const place=el('article','weatherPlace');place.append(el('strong','weatherCity',loc.name));
+  const current=el('div','weatherCurrent'),symbol=el('span','weatherSymbol',icon),reading=el('strong','weatherTemp',tempText(c.temperature_2m));symbol.setAttribute('aria-hidden','true');current.append(symbol,reading);place.append(current,el('div','weatherCondition',description),el('div','weatherRange','최저 '+tempText(d.temperature_2m_min[0])+' · 최고 '+tempText(d.temperature_2m_max[0])),el('div','weatherRain','오늘 강수확률 '+rainText(d.precipitation_probability_max[0])));cards.append(place);
+  const group=el('div','weatherForecastGroup'),table=el('div','weatherForecastGrid');group.append(el('strong','weatherForecastCity',loc.name));group.append(table);
+  d.time.forEach((date,j)=>{const [em,word]=weatherText(d.weather_code[j]),cell=el('div','weatherDay');cell.setAttribute('aria-label',date+' '+word+' 최저 '+tempText(d.temperature_2m_min[j])+' 최고 '+tempText(d.temperature_2m_max[j])+' 강수확률 '+rainText(d.precipitation_probability_max[j]));cell.append(el('small','weatherDate',j===0?'오늘':dateShort(date)),el('span','weatherDayIcon',em),el('b','weatherHi',tempText(d.temperature_2m_max[j])),el('span','weatherLow',tempText(d.temperature_2m_min[j])),el('small','weatherProb',rainText(d.precipitation_probability_max[j])));table.append(cell)});
+  forecasts.append(group);
+ });
+ $('weatherDetails').hidden=false;
+ const when=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(savedAt));
+ $('weatherStatus').textContent=(stale?'저장된 예보 · ':'갱신 ')+when+' · 기상 모델 예보';
+}
+async function refreshWeather(force=false){
+ if(weatherPending)return weatherPending;
+ if(!force&&weatherSnapshot&&Date.now()-weatherSnapshot.savedAt<weatherTTL)return;
+ const button=$('weatherRefresh');button.disabled=true;
+ weatherPending=(async()=>{
+  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),12000);
+  try{
+   const params=new URLSearchParams({latitude:weatherLocations.map(l=>l.lat).join(','),longitude:weatherLocations.map(l=>l.lon).join(','),current:'temperature_2m,weather_code,is_day',daily:'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max',timezone:'Asia/Seoul',forecast_days:'7',temperature_unit:'celsius'});
+   const res=await fetch('https://api.open-meteo.com/v1/forecast?'+params,{signal:controller.signal,cache:'no-store'});if(!res.ok)throw new Error('날씨 응답 실패');
+   const results=await res.json();if(!validWeather(results))throw new Error('예보 데이터 오류');
+   weatherSnapshot={data:results,savedAt:Date.now()};renderWeather(weatherSnapshot);
+   try{localStorage.setItem(weatherCacheKey,JSON.stringify(weatherSnapshot))}catch{}
+  }catch(err){
+   if(weatherSnapshot)renderWeather(weatherSnapshot,true);
+   else{$('weatherCards').replaceChildren();for(const loc of weatherLocations){const item=el('div','weatherPlace');item.append(el('strong','weatherCity',loc.name),el('p','small','날씨 확인 불가'));$('weatherCards').append(item)}$('weatherStatus').textContent='인터넷 연결 후 새로고침해 주세요.'}
+  }finally{clearTimeout(timeout);button.disabled=false}
+ })();
+ try{await weatherPending}finally{weatherPending=null}
+}
+try{const stored=JSON.parse(localStorage.getItem(weatherCacheKey)||'null');if(stored&&Number.isFinite(stored.savedAt)&&validWeather(stored.data)){weatherSnapshot=stored;renderWeather(stored,Date.now()-stored.savedAt>=weatherTTL)}}catch{}
+$('weatherRefresh').onclick=()=>refreshWeather(true);
+refreshWeather();setInterval(()=>{if(document.visibilityState==='visible')refreshWeather()},weatherTTL);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')refreshWeather()});
+window.addEventListener('online',()=>refreshWeather(true));
+
 let installPrompt=null;window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e});window.addEventListener('appinstalled',()=>{$('install').hidden=true;installPrompt=null});if(matchMedia('(display-mode: standalone)').matches||navigator.standalone)$('install').hidden=true;
 $('install').onclick=async()=>{if(installPrompt){const p=installPrompt;installPrompt=null;await p.prompt();await p.userChoice}else alert('안드로이드: Chrome 메뉴 → 홈 화면에 추가 또는 앱 설치\n아이폰: Safari 공유 버튼 → 홈 화면에 추가\nPC: Chrome 또는 Edge 메뉴 → 앱 설치')};
 if(demo){receiveNote(localStorage.getItem(noteKey)||'');receiveItems(readDemoItems());window.addEventListener('storage',e=>{if(e.key===noteKey)receiveNote(e.newValue);if(e.key===itemsKey)receiveItems(readDemoItems())});showPhoto(localStorage.getItem(photoKey));try{data=JSON.parse(localStorage.getItem(storageKey)||'{}')}catch{data={}}receiveEvents(Object.values(readEvents()));window.addEventListener('storage',e=>{if(e.key===eventStore)receiveEvents(Object.values(readEvents()))});$('app').hidden=false;$('account').hidden=true;status('체험 모드 · 이 기기에만 저장 (실시간 공유 미연결)');render();window.addEventListener('storage',e=>{if(e.key===storageKey){data=JSON.parse(e.newValue||'{}');render()}})}else{try{const [{initializeApp},a,f]=await Promise.all([import('https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js'),import('https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js'),import('https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js')]);const app=initializeApp(firebaseConfig),auth=a.getAuth(app),db=f.getFirestore(app),col=f.collection(db,'coupleDays');remote={changeLegacy:(item,patch)=>f.runTransaction(db,async tx=>{const ref=f.doc(col,item.date),snap=await tx.get(ref),v=snap.data()||{};if((v[eventFields[item.person][1]]||'')!==item.text||(v[timeFields[item.person]]||'')!==item.time)throw new Error('다른 기기에서 변경된 일정입니다.');tx.set(ref,patch,{merge:true})}),changeEvent:(item,operation,value)=>{const c=f.collection(db,'coupleEvents');if(operation==='add')return f.addDoc(c,{...value,createdAt:f.serverTimestamp()});return f.runTransaction(db,async tx=>{const ref=f.doc(c,item.id),snap=await tx.get(ref),v=snap.data();if(!v||v.text!==item.text||v.time!==item.time)throw new Error('다른 기기에서 변경된 일정입니다.');if(operation==='delete')tx.delete(ref);else tx.update(ref,{text:value.text,time:value.time})})},addMemo:text=>f.addDoc(f.collection(db,'coupleMemoItems'),{text,createdAt:f.serverTimestamp()}),deleteMemo:id=>f.deleteDoc(f.doc(db,'coupleMemoItems',id)),saveNote:(value,original)=>f.runTransaction(db,async tx=>{const ref=f.doc(db,'coupleNotes','main');const snap=await tx.get(ref);if((snap.data()?.text||'')!==original)throw new Error('다른 기기에서 변경된 메모입니다. 최신 메모를 확인하세요.');tx.set(ref,{text:value})}),savePhoto:src=>f.setDoc(f.doc(db,'coupleProfile','main'),{photo:src}),save:async changes=>{const batch=f.writeBatch(db);for(const [k,patch] of changes)batch.set(f.doc(col,k),patch,{merge:true});await batch.commit()}};runForm($('login'),async()=>{await a.signInWithEmailAndPassword(auth,$('email').value,$('password').value);$('password').value=''});$('account').onclick=()=>{if(user&&confirm('로그아웃할까요?'))a.signOut(auth).catch(e=>alert(e.message))};a.onAuthStateChanged(auth,u=>{if(unsub){unsub();unsub=null}if(photoUnsub){photoUnsub();photoUnsub=null}if(noteUnsub){noteUnsub();noteUnsub=null}if(itemsUnsub){itemsUnsub();itemsUnsub=null}if(eventUnsub){eventUnsub();eventUnsub=null}eventItems={};eventReady=false;eventError=false;resetNote();showPhoto(null);setPage('home');user=u;data={};$('app').hidden=true;$('auth').hidden=!!u;$('account').hidden=!u;$('account').textContent='로그아웃';if(!u){status('로그인 필요');return}status('실시간 일정 연결 중');eventUnsub=f.onSnapshot(f.collection(db,'coupleEvents'),snap=>{receiveEvents(snap.docs.map(d=>({id:d.id,...d.data()})))},err=>{eventReady=false;eventError=true;status('추가 일정 연결 실패: Firebase 보안 규칙 확인',true);console.warn(err)});noteUnsub=f.onSnapshot(f.doc(db,'coupleNotes','main'),snap=>receiveNote(snap.data()?.text),err=>{legacyReady=false;renderNotes();$('noteStatus').textContent='메모 연결 실패: 보안 규칙 및 연결 확인';console.warn(err)});itemsUnsub=f.onSnapshot(f.collection(db,'coupleMemoItems'),snap=>{const items=snap.docs.map(d=>({id:d.id,...d.data()}));items.sort((a,b)=>(a.createdAt?.toMillis()||0)-(b.createdAt?.toMillis()||0)||a.id.localeCompare(b.id));receiveItems(items)},err=>{itemsReady=false;renderNotes();$('noteStatus').textContent='메모 연결 실패: 보안 규칙 및 연결 확인';console.warn(err)});photoUnsub=f.onSnapshot(f.doc(db,'coupleProfile','main'),snap=>showPhoto(snap.data()?.photo),err=>{showPhoto(null);console.warn('사진 연결 실패',err)});unsub=f.onSnapshot(col,{includeMetadataChanges:true},snap=>{data={};snap.forEach(d=>data[d.id]=d.data());$('app').hidden=false;status(eventError?'추가 일정 연결 실패: Firebase 보안 규칙 확인':snap.metadata.fromCache?'오프라인 캐시 · 연결 확인 중':eventReady?'실시간 공유 연결됨':'추가 일정 연결 확인 중',eventError);render()},err=>{data={};$('app').hidden=true;status('일정 접근 실패: '+err.message,true)})})}catch(e){status('Firebase 연결 실패: '+e.message,true)}}
