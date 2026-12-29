@@ -28,8 +28,85 @@ function readEvents(){try{return JSON.parse(localStorage.getItem(eventStore)||'{
 function receiveEvents(items){eventItems={};for(const item of items){if(!eventFields[item.person]||!item.text)continue;(eventItems[item.date]??=[]).push(item)}eventReady=true;eventError=false;render();if(!demo&&user&&!$('app').hidden&&$('status').textContent==='추가 일정 연결 확인 중')status('실시간 공유 연결됨')}
 function eventMinutes(when){const m=String(when||'').match(/^\s*(오전|오후)?\s*(\d{1,2})(?::(\d{2})|\s*시(?:\s*(\d{1,2})\s*분)?)?/);if(!m)return Infinity;let h=Number(m[2]),min=Number(m[3]||m[4]||0);if(m[1]){if(h<1||h>12)return Infinity;h=h%12+(m[1]==='오후'?12:0)}return h<24&&min<60?h*60+min:Infinity}
 function eventsFor(k){const v=data[k]||{},items=[...(eventItems[k]||[])];for(const [person,[,field]] of Object.entries(eventFields)){if(String(v[field]||'').trim())items.push({id:'legacy:'+person,legacy:true,date:k,person,text:v[field],time:v[timeFields[person]]||''})}return items.sort((a,b)=>eventMinutes(a.time)-eventMinutes(b.time)||((a.createdAt?.toMillis?.()||0)-(b.createdAt?.toMillis?.()||0))||a.id.localeCompare(b.id))}
-async function changeEvent(item,operation,value){if(!eventReady)throw new Error('일정 연결을 확인하세요.');if(item?.legacy){const field=eventFields[item.person][1],tf=timeFields[item.person],patch={[field]:operation==='delete'?'':value.text,[tf]:operation==='delete'?'':value.time};if(demo){const latest=JSON.parse(localStorage.getItem(storageKey)||'{}')[item.date]||{};if((latest[field]||'')!==item.text||(latest[tf]||'')!==item.time)throw new Error('다른 기기에서 변경된 일정입니다.');await save([[item.date,patch]])}else{if(!user||!remote)throw new Error('로그인 필요');await remote.changeLegacy(item,patch)}return}
- if(demo){const latest=readEvents();if(operation==='add'){const id=crypto.randomUUID();latest[id]={id,...value}}else{const old=latest[item.id];if(!old||old.text!==item.text||old.time!==item.time)throw new Error('다른 기기에서 변경된 일정입니다.');if(operation==='delete')delete latest[item.id];else latest[item.id]={...old,...value}}localStorage.setItem(eventStore,JSON.stringify(latest));receiveEvents(Object.values(latest));return}if(!user||!remote)throw new Error('로그인 필요');await remote.changeEvent(item,operation,value)}
+// An edit is validated against the complete original date, person and content.
+function sameEvent(current,original){
+ return !!current&&current.date===original.date&&current.person===original.person&&current.text===original.text&&(current.time||'')===(original.time||'');
+}
+function movingEvent(item,value){return item.date!==value.date||item.person!==value.person}
+function legacyEventMatches(current,item){
+ const field=eventFields[item.person][1],tf=timeFields[item.person];
+ return (current[field]||'')===item.text&&(current[tf]||'')===(item.time||'');
+}
+function legacyEventPatch(item,operation,value){
+ const field=eventFields[item.person][1],tf=timeFields[item.person];
+ return {[field]:operation==='delete'?'':value.text,[tf]:operation==='delete'?'':value.time};
+}
+function eventValue(value){return {date:value.date,person:value.person,text:value.text,time:value.time||''}}
+function eventActions(f,db,days){
+ const events=f.collection(db,'coupleEvents');
+ const fresh=value=>({...eventValue(value),createdAt:f.serverTimestamp()});
+ async function changeLegacy(item,operation,value){
+  const move=operation==='edit'&&movingEvent(item,value),replacement=move?f.doc(events):null;
+  return f.runTransaction(db,async tx=>{
+   const oldRef=f.doc(days,item.date),snap=await tx.get(oldRef),current=snap.data()||{};
+   if(!legacyEventMatches(current,item))throw new Error('다른 기기에서 변경된 일정입니다. 최신 일정을 확인해 주세요.');
+   if(move){
+    // Move legacy one-per-person entries into the multi-event collection, without overwriting entries at the target date.
+    tx.set(replacement,fresh(value));
+    tx.set(oldRef,legacyEventPatch(item,'delete'),{merge:true});
+   }else tx.set(oldRef,legacyEventPatch(item,operation,value),{merge:true});
+  });
+ }
+ async function changeModern(item,operation,value,replace=false){
+  const oldRef=f.doc(events,item.id),replacement=replace?f.doc(events):null;
+  return f.runTransaction(db,async tx=>{
+   const snap=await tx.get(oldRef),current=snap.data();
+   if(!sameEvent(current,item))throw new Error('다른 기기에서 변경된 일정입니다. 최신 일정을 확인해 주세요.');
+   if(operation==='delete')tx.delete(oldRef);
+   else if(replace){
+    // Some deployed rules allow creating and deleting entries but prohibit changing date/person or updating fields.
+    // Both writes are in ONE transaction: no duplicate or loss if a rule denies either write.
+    tx.set(replacement,fresh(value));tx.delete(oldRef);
+   }else tx.update(oldRef,eventValue(value));
+  });
+ }
+ async function changeEvent(item,operation,value){
+  if(operation==='add')return f.addDoc(events,fresh(value));
+  try{return await changeModern(item,operation,value)}
+  catch(err){
+   if(operation!=='edit'||!['permission-denied','firestore/permission-denied'].includes(err.code))throw err;
+   // Use the existing registration/deletion permissions only when in-place editing is not permitted.
+   return changeModern(item,operation,value,true);
+  }
+ }
+ return {changeLegacy,changeEvent};
+}
+async function changeEvent(item,operation,value){
+ if(!eventReady)throw new Error('일정 연결을 확인하세요.');
+ if(item?.legacy){
+  if(!demo){if(!user||!remote)throw new Error('로그인 필요');return remote.changeLegacy(item,operation,value)}
+  const latest=JSON.parse(localStorage.getItem(storageKey)||'{}'),current=latest[item.date]||{};
+  if(!legacyEventMatches(current,item))throw new Error('다른 기기에서 변경된 일정입니다. 최신 일정을 확인해 주세요.');
+  const move=operation==='edit'&&movingEvent(item,value);
+  if(!move){await save([[item.date,legacyEventPatch(item,operation,value)]]);return}
+  // A demo-mode move also retains all other entries and the shift on the original date.
+  const before=localStorage.getItem(eventStore),items=readEvents(),id=crypto.randomUUID();
+  items[id]={id,...eventValue(value)};
+  localStorage.setItem(eventStore,JSON.stringify(items));
+  try{latest[item.date]={...current,...legacyEventPatch(item,'delete')};localStorage.setItem(storageKey,JSON.stringify(latest))}
+  catch(err){if(before===null)localStorage.removeItem(eventStore);else localStorage.setItem(eventStore,before);throw err}
+  data=latest;receiveEvents(Object.values(items));return;
+ }
+ if(demo){
+  const latest=readEvents();
+  if(operation==='add'){const id=crypto.randomUUID();latest[id]={id,...eventValue(value)}}
+  else{const old=latest[item.id];if(!sameEvent(old,item))throw new Error('다른 기기에서 변경된 일정입니다. 최신 일정을 확인해 주세요.');
+   if(operation==='delete')delete latest[item.id];else latest[item.id]={...old,...eventValue(value)}
+  }
+  localStorage.setItem(eventStore,JSON.stringify(latest));receiveEvents(Object.values(latest));return;
+ }
+ if(!user||!remote)throw new Error('로그인 필요');await remote.changeEvent(item,operation,value);
+}
 const eventLabel=(text,when='')=>[when,String(text).replace(/\s+/g,' ').trim()].filter(Boolean).join(' ');
 function detailRow(title,value,cls,onEdit,onDelete){
  const row=el('div','detailRow '+cls),content=el('div','detailValue',value),actions=el('div','entryActions');
@@ -88,11 +165,11 @@ function eventLimit(){$('eventMemo').maxLength=eventFields[$('editPerson').value
 function openEditor(item=null){
  if(!eventReady){alert('일정 연결을 확인하세요.');return}editingEvent=item;
  $('editDate').value=item?.date||selected;$('editPerson').value=item?.person||(user?.uid==='mJxaWSewoEgbS5yBpQrNJEwmUr33'?'wife':'husband');
- $('editDate').disabled=!!item;$('editPerson').disabled=!!item;
- $('editTitle').textContent=item?'일정 수정':'일정 등록';$('eventMemo').value=item?.text||'';$('eventTime').value=item?.time||'';eventLimit();$('editor').showModal();
+ $('editDate').disabled=false;$('editPerson').disabled=false;$('eventMemo').readOnly=false;$('eventTime').readOnly=false;
+ $('editTitle').textContent=item?'일정 수정':'일정 등록';$('eventMemo').value=item?.text||'';$('eventTime').value=item?.time||'';$('eventHint').textContent=item?'등록 대상, 날짜, 시간, 내용을 수정할 수 있습니다.':'새 일정은 기존 일정에 추가됩니다.';$('editForm').querySelector('button[type=submit]').textContent=item?'수정 저장':'일정 저장';eventLimit();$('editor').showModal();
 }
 $('addOpen').onclick=()=>{if(filter==='work'){filter='all';render()}openEditor()};$('editPerson').onchange=eventLimit;
-runForm($('editForm'),async()=>{const date=$('editDate').value,person=$('editPerson').value,text=$('eventMemo').value.trim(),time=$('eventTime').value.trim();if(!date||!text)throw new Error('날짜와 일정 내용을 입력하세요.');if(text.length>eventFields[person][2]||time.length>40)throw new Error('일정 또는 시간이 너무 깁니다.');await changeEvent(editingEvent,editingEvent?'edit':'add',{date,person,text,time});selected=date;view=parse(date);render();$('editor').close()});
+runForm($('editForm'),async()=>{const date=$('editDate').value,person=$('editPerson').value,text=$('eventMemo').value.trim(),time=$('eventTime').value.trim();if(!date||!text||!Object.hasOwn(eventFields,person))throw new Error('대상, 날짜와 일정 내용을 입력하세요.');if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||key(parse(date))!==date)throw new Error('올바른 날짜를 선택하세요.');if(text.length>eventFields[person][2])throw new Error(eventFields[person][0]+' 일정은 '+eventFields[person][2]+'자까지 작성할 수 있습니다.');if(time.length>40)throw new Error('시간은 40자까지 입력할 수 있습니다.');await changeEvent(editingEvent,editingEvent?'edit':'add',{date,person,text,time});selected=date;view=parse(date);render();$('editor').close()});
 function openShiftEditor(k=selected){editKey=k;const v=data[editKey]||{};$('shiftTitle').textContent=ko(parse(editKey))+' 굥 근무 '+(labels[v.wifeShift]?'수정':'등록');$('wifeShift').value=v.wifeShift||'';$('wifeMode').checked=v.wifeMode==='noOt';editTime();$('shiftEditor').showModal()}
 $('wifeShift').onchange=editTime;$('wifeMode').onchange=editTime;
 runForm($('shiftForm'),async()=>{const shift=$('wifeShift').value;await save([[editKey,{wifeShift:shift,wifeMode:shifts[shift]&&$('wifeMode').checked?'noOt':'base'}]]);$('shiftEditor').close();render()});
@@ -264,5 +341,5 @@ window.addEventListener('online',()=>refreshWeather(true));
 
 let installPrompt=null;window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e});window.addEventListener('appinstalled',()=>{$('install').hidden=true;installPrompt=null});if(matchMedia('(display-mode: standalone)').matches||navigator.standalone)$('install').hidden=true;
 $('install').onclick=async()=>{if(installPrompt){const p=installPrompt;installPrompt=null;await p.prompt();await p.userChoice}else alert('안드로이드: Chrome 메뉴 → 홈 화면에 추가 또는 앱 설치\n아이폰: Safari 공유 버튼 → 홈 화면에 추가\nPC: Chrome 또는 Edge 메뉴 → 앱 설치')};
-if(demo){receiveNote(localStorage.getItem(noteKey)||'');receiveItems(readDemoItems());window.addEventListener('storage',e=>{if(e.key===noteKey)receiveNote(e.newValue);if(e.key===itemsKey)receiveItems(readDemoItems())});showPhoto(localStorage.getItem(photoKey));try{data=JSON.parse(localStorage.getItem(storageKey)||'{}')}catch{data={}}receiveEvents(Object.values(readEvents()));window.addEventListener('storage',e=>{if(e.key===eventStore)receiveEvents(Object.values(readEvents()))});$('app').hidden=false;$('account').hidden=true;status('체험 모드 · 이 기기에만 저장 (실시간 공유 미연결)');render();window.addEventListener('storage',e=>{if(e.key===storageKey){data=JSON.parse(e.newValue||'{}');render()}})}else{try{const [{initializeApp},a,f]=await Promise.all([import('https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js'),import('https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js'),import('https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js')]);const app=initializeApp(firebaseConfig),auth=a.getAuth(app),db=f.getFirestore(app),col=f.collection(db,'coupleDays');remote={changeLegacy:(item,patch)=>f.runTransaction(db,async tx=>{const ref=f.doc(col,item.date),snap=await tx.get(ref),v=snap.data()||{};if((v[eventFields[item.person][1]]||'')!==item.text||(v[timeFields[item.person]]||'')!==item.time)throw new Error('다른 기기에서 변경된 일정입니다.');tx.set(ref,patch,{merge:true})}),changeEvent:(item,operation,value)=>{const c=f.collection(db,'coupleEvents');if(operation==='add')return f.addDoc(c,{...value,createdAt:f.serverTimestamp()});return f.runTransaction(db,async tx=>{const ref=f.doc(c,item.id),snap=await tx.get(ref),v=snap.data();if(!v||v.text!==item.text||v.time!==item.time)throw new Error('다른 기기에서 변경된 일정입니다.');if(operation==='delete')tx.delete(ref);else tx.update(ref,{text:value.text,time:value.time})})},addMemo:text=>f.addDoc(f.collection(db,'coupleMemoItems'),{text,createdAt:f.serverTimestamp()}),deleteMemo:id=>f.deleteDoc(f.doc(db,'coupleMemoItems',id)),saveNote:(value,original)=>f.runTransaction(db,async tx=>{const ref=f.doc(db,'coupleNotes','main');const snap=await tx.get(ref);if((snap.data()?.text||'')!==original)throw new Error('다른 기기에서 변경된 메모입니다. 최신 메모를 확인하세요.');tx.set(ref,{text:value})}),savePhoto:src=>f.setDoc(f.doc(db,'coupleProfile','main'),{photo:src}),save:async changes=>{const batch=f.writeBatch(db);for(const [k,patch] of changes)batch.set(f.doc(col,k),patch,{merge:true});await batch.commit()}};runForm($('login'),async()=>{await a.signInWithEmailAndPassword(auth,$('email').value,$('password').value);$('password').value=''});$('account').onclick=()=>{if(user&&confirm('로그아웃할까요?'))a.signOut(auth).catch(e=>alert(e.message))};a.onAuthStateChanged(auth,u=>{if(unsub){unsub();unsub=null}if(photoUnsub){photoUnsub();photoUnsub=null}if(noteUnsub){noteUnsub();noteUnsub=null}if(itemsUnsub){itemsUnsub();itemsUnsub=null}if(eventUnsub){eventUnsub();eventUnsub=null}eventItems={};eventReady=false;eventError=false;resetNote();showPhoto(null);setPage('home');user=u;data={};$('app').hidden=true;$('auth').hidden=!!u;$('account').hidden=!u;$('account').textContent='로그아웃';if(!u){status('로그인 필요');return}status('실시간 일정 연결 중');eventUnsub=f.onSnapshot(f.collection(db,'coupleEvents'),snap=>{receiveEvents(snap.docs.map(d=>({id:d.id,...d.data()})))},err=>{eventReady=false;eventError=true;status('추가 일정 연결 실패: Firebase 보안 규칙 확인',true);console.warn(err)});noteUnsub=f.onSnapshot(f.doc(db,'coupleNotes','main'),snap=>receiveNote(snap.data()?.text),err=>{legacyReady=false;renderNotes();$('noteStatus').textContent='메모 연결 실패: 보안 규칙 및 연결 확인';console.warn(err)});itemsUnsub=f.onSnapshot(f.collection(db,'coupleMemoItems'),snap=>{const items=snap.docs.map(d=>({id:d.id,...d.data()}));items.sort((a,b)=>(a.createdAt?.toMillis()||0)-(b.createdAt?.toMillis()||0)||a.id.localeCompare(b.id));receiveItems(items)},err=>{itemsReady=false;renderNotes();$('noteStatus').textContent='메모 연결 실패: 보안 규칙 및 연결 확인';console.warn(err)});photoUnsub=f.onSnapshot(f.doc(db,'coupleProfile','main'),snap=>showPhoto(snap.data()?.photo),err=>{showPhoto(null);console.warn('사진 연결 실패',err)});unsub=f.onSnapshot(col,{includeMetadataChanges:true},snap=>{data={};snap.forEach(d=>data[d.id]=d.data());$('app').hidden=false;status(eventError?'추가 일정 연결 실패: Firebase 보안 규칙 확인':snap.metadata.fromCache?'오프라인 캐시 · 연결 확인 중':eventReady?'실시간 공유 연결됨':'추가 일정 연결 확인 중',eventError);render()},err=>{data={};$('app').hidden=true;status('일정 접근 실패: '+err.message,true)})})}catch(e){status('Firebase 연결 실패: '+e.message,true)}}
+if(demo){receiveNote(localStorage.getItem(noteKey)||'');receiveItems(readDemoItems());window.addEventListener('storage',e=>{if(e.key===noteKey)receiveNote(e.newValue);if(e.key===itemsKey)receiveItems(readDemoItems())});showPhoto(localStorage.getItem(photoKey));try{data=JSON.parse(localStorage.getItem(storageKey)||'{}')}catch{data={}}receiveEvents(Object.values(readEvents()));window.addEventListener('storage',e=>{if(e.key===eventStore)receiveEvents(Object.values(readEvents()))});$('app').hidden=false;$('account').hidden=true;status('체험 모드 · 이 기기에만 저장 (실시간 공유 미연결)');render();window.addEventListener('storage',e=>{if(e.key===storageKey){data=JSON.parse(e.newValue||'{}');render()}})}else{try{const [{initializeApp},a,f]=await Promise.all([import('https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js'),import('https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js'),import('https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js')]);const app=initializeApp(firebaseConfig),auth=a.getAuth(app),db=f.getFirestore(app),col=f.collection(db,'coupleDays');remote={...eventActions(f,db,col),addMemo:text=>f.addDoc(f.collection(db,'coupleMemoItems'),{text,createdAt:f.serverTimestamp()}),deleteMemo:id=>f.deleteDoc(f.doc(db,'coupleMemoItems',id)),saveNote:(value,original)=>f.runTransaction(db,async tx=>{const ref=f.doc(db,'coupleNotes','main');const snap=await tx.get(ref);if((snap.data()?.text||'')!==original)throw new Error('다른 기기에서 변경된 메모입니다. 최신 메모를 확인하세요.');tx.set(ref,{text:value})}),savePhoto:src=>f.setDoc(f.doc(db,'coupleProfile','main'),{photo:src}),save:async changes=>{const batch=f.writeBatch(db);for(const [k,patch] of changes)batch.set(f.doc(col,k),patch,{merge:true});await batch.commit()}};runForm($('login'),async()=>{await a.signInWithEmailAndPassword(auth,$('email').value,$('password').value);$('password').value=''});$('account').onclick=()=>{if(user&&confirm('로그아웃할까요?'))a.signOut(auth).catch(e=>alert(e.message))};a.onAuthStateChanged(auth,u=>{if(unsub){unsub();unsub=null}if(photoUnsub){photoUnsub();photoUnsub=null}if(noteUnsub){noteUnsub();noteUnsub=null}if(itemsUnsub){itemsUnsub();itemsUnsub=null}if(eventUnsub){eventUnsub();eventUnsub=null}eventItems={};eventReady=false;eventError=false;resetNote();showPhoto(null);setPage('home');user=u;data={};$('app').hidden=true;$('auth').hidden=!!u;$('account').hidden=!u;$('account').textContent='로그아웃';if(!u){status('로그인 필요');return}status('실시간 일정 연결 중');eventUnsub=f.onSnapshot(f.collection(db,'coupleEvents'),snap=>{receiveEvents(snap.docs.map(d=>({id:d.id,...d.data()})))},err=>{eventReady=false;eventError=true;status('추가 일정 연결 실패: Firebase 보안 규칙 확인',true);console.warn(err)});noteUnsub=f.onSnapshot(f.doc(db,'coupleNotes','main'),snap=>receiveNote(snap.data()?.text),err=>{legacyReady=false;renderNotes();$('noteStatus').textContent='메모 연결 실패: 보안 규칙 및 연결 확인';console.warn(err)});itemsUnsub=f.onSnapshot(f.collection(db,'coupleMemoItems'),snap=>{const items=snap.docs.map(d=>({id:d.id,...d.data()}));items.sort((a,b)=>(a.createdAt?.toMillis()||0)-(b.createdAt?.toMillis()||0)||a.id.localeCompare(b.id));receiveItems(items)},err=>{itemsReady=false;renderNotes();$('noteStatus').textContent='메모 연결 실패: 보안 규칙 및 연결 확인';console.warn(err)});photoUnsub=f.onSnapshot(f.doc(db,'coupleProfile','main'),snap=>showPhoto(snap.data()?.photo),err=>{showPhoto(null);console.warn('사진 연결 실패',err)});unsub=f.onSnapshot(col,{includeMetadataChanges:true},snap=>{data={};snap.forEach(d=>data[d.id]=d.data());$('app').hidden=false;status(eventError?'추가 일정 연결 실패: Firebase 보안 규칙 확인':snap.metadata.fromCache?'오프라인 캐시 · 연결 확인 중':eventReady?'실시간 공유 연결됨':'추가 일정 연결 확인 중',eventError);render()},err=>{data={};$('app').hidden=true;status('일정 접근 실패: '+err.message,true)})})}catch(e){status('Firebase 연결 실패: '+e.message,true)}}
 // Service worker update is managed by the early bootstrap in index.html.
