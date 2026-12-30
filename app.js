@@ -1,5 +1,5 @@
 import {firebaseConfig} from './config.js';
-import {initStickers} from './stickers.js?v=38';
+import {initStickers} from './stickers.js?v=39';
 const $=id=>document.getElementById(id);
 const labels={day:'주간',evening:'오후',night:'야간',off:'휴무',recovery:'야빠'};
 const shifts={day:{base:['07:00','19:00',0],noOt:['07:00','15:00',0]},evening:{base:['07:00','19:00',0],noOt:['15:00','23:00',0]},night:{base:['19:00','07:00',1],noOt:['23:00','07:00',1]}};
