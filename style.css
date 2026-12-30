@@ -201,3 +201,11 @@ dialog,button,input,select,textarea{font-family:inherit}
 .stickerToolFoot{font-size:10px;color:var(--muted);margin-top:5px;flex-wrap:wrap;justify-content:space-between}
 @media(max-width:360px){.stickerTools{padding:8px}.stickerAdjust{gap:3px}.stickerAdjust label{font-size:10px}.stickerAdjust button{padding:4px}}
 @media(prefers-color-scheme:dark){.stickerAdjust button{color:#ff9393}}
+
+/* v3.9: free placement over the entire visible app, including header and gaps. */
+main{position:relative}
+.stickerLayer.stickerFreeLayer{top:0;left:0;right:0;bottom:auto;z-index:12;border-radius:0;overflow:visible;pointer-events:none}
+.stickerLayer.stickerSharedTop{z-index:14}
+.stickerEditing .stickerLayer .stickerDraggingSource{opacity:0!important}
+.stickerEditing .stickerLayer .stickerDragGhost{z-index:20;pointer-events:none!important;outline:2px solid #5281ba;background:#fff8!important;cursor:grabbing}
+.stickerEditing .stickerLayer .stickerItem{touch-action:none}
