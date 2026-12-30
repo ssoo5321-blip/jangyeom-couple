@@ -24,34 +24,84 @@ export const ZONES=Object.freeze({
 export const FREE_ZONES=['homeAll','scheduleAll','statsAll','sharedTop'];
 export const pageZone=page=>({home:'homeAll',schedule:'scheduleAll',stats:'statsAll'}[page]||'homeAll');
 export const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
+export const CUSTOM_LIMIT=20, ASSET_MAX_LENGTH=350000;
+export const isCustomKind=kind=>typeof kind==='string'&&/^custom_[A-Za-z0-9]{20}$/.test(kind);
+const knownKind=kind=>typeof kind==='string'&&(Object.hasOwn(STICKERS,kind)||isCustomKind(kind));
+export function stickerAsset(raw){
+ if(!raw||typeof raw.label!=='string'||raw.label.length<1||raw.label.length>40||typeof raw.data!=='string'||raw.data.length>ASSET_MAX_LENGTH||!/^data:image\/(?:png|webp|jpeg);base64,[A-Za-z0-9+/=]+$/.test(raw.data))return null;
+ return {label:raw.label,data:raw.data};
+}
+export async function prepareStickerFile(file){
+ if(!file||file.size<=0||file.size>15*1024*1024)throw Error('15MB 이하의 PNG, JPG, WebP 이미지를 선택하세요.');
+ if(file.type&&!['image/png','image/jpeg','image/webp'].includes(file.type))throw Error('PNG, JPG, WebP 이미지만 등록할 수 있습니다.');
+ // Decode and re-encode on this device: no original file, metadata, or public URL is uploaded.
+ const url=URL.createObjectURL(file);
+ try{
+  const img=new Image();await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=()=>reject(Error('이미지를 읽을 수 없습니다.'));img.src=url});
+  if(!img.naturalWidth||!img.naturalHeight||img.naturalWidth>20000||img.naturalHeight>20000)throw Error('이미지 크기가 너무 큽니다.');
+  const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{alpha:true});if(!ctx)throw Error('이미지 변환을 지원하지 않는 기기입니다.');
+  for(const max of [320,256,192,128]){
+   const scale=Math.min(1,max/Math.max(img.naturalWidth,img.naturalHeight));canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
+   ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height);
+   let data=canvas.toDataURL('image/webp',.86);if(!data.startsWith('data:image/webp;'))data=canvas.toDataURL('image/png');
+   if(data.length<=ASSET_MAX_LENGTH&&stickerAsset({label:'내 스티커',data}))return data;
+  }
+  throw Error('스티커 용량을 줄일 수 없습니다.');
+ }finally{URL.revokeObjectURL(url)}
+}
 export function stickerData(raw){
- if(!raw||!Object.hasOwn(STICKERS,raw.kind)||!Object.hasOwn(ZONES,raw.zone))return null;
+ if(!raw||!knownKind(raw.kind)||!Object.hasOwn(ZONES,raw.zone))return null;
  const {x,y,size,rotation}=raw;
  if(![x,y,size,rotation].every(Number.isInteger)||x<0||x>100||y<0||y>100||size<24||size>64||rotation< -180||rotation>180)return null;
  return {kind:raw.kind,zone:raw.zone,x,y,size,rotation};
 }
 export function newSticker(kind,zone){
- if(!Object.hasOwn(STICKERS,kind)||!Object.hasOwn(ZONES,zone))return null;
+ if(!knownKind(kind)||!Object.hasOwn(ZONES,zone))return null;
  const z=ZONES[zone];return {kind,zone,x:z.x,y:z.y,size:36,rotation:0};
 }
 export function initStickers({demo,setPage,getPage}){
  const $=id=>document.getElementById(id), app=$('app'), tools=$('stickerTools'), open=$('stickerOpen'), zoneSelect=$('stickerZone');
  const rack=$('stickerPalette'), options=$('stickerOptions'), size=$('stickerSize'), rotation=$('stickerRotation'), remove=$('stickerRemove'), done=$('stickerDone'), status=$('stickerStatus');
- const layers=new Map(),nodes=new Map(),items=new Map(),main=document.querySelector('main');
+ const layers=new Map(),nodes=new Map(),items=new Map(),assets=new Map(),main=document.querySelector('main');
+ const upload=$('stickerUpload'),fileInput=$('stickerFile'),customRack=$('customStickerPalette'),assetStatus=$('stickerAssetStatus');
  const nav=document.querySelector('.pageNav'),footer=main.querySelector('footer');
  let dragFrame=0;
- let edit=false,ready=false,busy=false,selected=null,drag=null,draft=null,unsub=null,api=null,epoch=0;
- const storageKey='jangyeom-demo-stickers-v1';
- let connectionText=demo?'체험 모드 · 이 기기에 저장':'스티커 연결 중…', errorText='';
+ let edit=false,ready=false,assetsReady=false,busy=false,selected=null,drag=null,draft=null,unsub=null,assetUnsub=null,api=null,epoch=0;
+ const storageKey='jangyeom-demo-stickers-v1',assetKey='jangyeom-demo-sticker-assets-v1';
+ let connectionText=demo?'체험 모드 · 이 기기에 저장':'스티커 연결 중…', errorText='',assetText='내 이미지 연결 중…';
  const zoneForPage=pageZone;
  const pickerZone=key=>FREE_ZONES.includes(key)?key:pageZone(ZONES[key]?.page||getPage());
  function statusText(){status.textContent=errorText||(busy?(demo?'저장 중…':'공유 저장 중…'):connectionText)}
  function updateTools(){
   const value=selected&&items.get(selected);const enabled=edit&&ready&&!busy;
   for(const b of rack.querySelectorAll('button'))b.disabled=!enabled||items.size>=60;
+  upload.disabled=!enabled||!assetsReady||assets.size>=CUSTOM_LIMIT;
+  for(const b of customRack.querySelectorAll('button'))b.disabled=!enabled||!assetsReady||(b.dataset.action==='pick'&&items.size>=60);
+  assetStatus.textContent=assetsReady?('내 이미지 '+assets.size+' / '+CUSTOM_LIMIT):assetText;
   options.hidden=!value;size.disabled=rotation.disabled=remove.disabled=!enabled||!value;
   if(value){size.value=String(value.size);rotation.value=String(value.rotation);$('stickerSizeValue').textContent=value.size+'px';$('stickerRotationValue').textContent=value.rotation+'°'}
-  zoneSelect.disabled=busy; statusText();
+  zoneSelect.disabled=busy;statusText();if(edit)layoutFreeLayers();
+ }
+ function kindLabel(kind){return assets.get(kind)?.label||STICKERS[kind]?.[1]||'내 이미지'}
+ function canRender(kind){return Object.hasOwn(STICKERS,kind)||assets.has(kind)}
+ function renderArt(node,kind){
+  const asset=assets.get(kind);
+  if(asset){
+   if(node.dataset.renderedKind!==kind||node._renderedStickerData!==asset.data){
+    const img=document.createElement('img');img.src=asset.data;img.alt='';img.draggable=false;img.decoding='async';img.className='stickerPhotoArt';
+    node.replaceChildren(img);node.dataset.renderedKind=kind;node._renderedStickerData=asset.data;
+   }
+  }else{const emoji=STICKERS[kind]?.[0]||'';if(node.dataset.renderedKind!==kind){node.textContent=emoji;node.dataset.renderedKind=kind;delete node._renderedStickerData}}
+ }
+ function renderCustomRack(){
+  customRack.replaceChildren();customRack.hidden=assets.size===0;
+  for(const [id,asset] of assets){
+   const tile=document.createElement('div');tile.className='customStickerTile';
+   const pick=document.createElement('button');pick.type='button';pick.className='customStickerPick';pick.dataset.action='pick';pick.title=asset.label;pick.setAttribute('aria-label',asset.label+' 붙이기');
+   renderArt(pick,id);pick.addEventListener('click',()=>void add(id));
+   const del=document.createElement('button');del.type='button';del.className='customStickerErase';del.dataset.action='delete';del.textContent='×';del.setAttribute('aria-label',asset.label+' 이미지 삭제');del.addEventListener('click',()=>void deleteAsset(id));
+   tile.append(pick,del);customRack.append(tile);
+  }
  }
  function setStyle(node,item){
   const v=Object.assign({},item,draft&&draft.id===node.dataset.stickerId?draft.patch:{});
@@ -76,6 +126,7 @@ export function initStickers({demo,setPage,getPage}){
  function layoutFreeLayers(){
   const rect=main.getBoundingClientRect(),end=footer.getBoundingClientRect().bottom;
   const height=Math.max(1,end-rect.top),sharedHeight=Math.max(1,nav.getBoundingClientRect().bottom-rect.top);
+  if(edit){const px=Math.ceil(tools.getBoundingClientRect().height)+'px';if(document.documentElement.style.getPropertyValue('--sticker-tools-height')!==px)document.documentElement.style.setProperty('--sticker-tools-height',px)}
   for(const key of FREE_ZONES){
    const layer=layers.get(key);if(!layer)continue;
    layer.style.height=(key==='sharedTop'?sharedHeight:height)+'px';
@@ -101,7 +152,7 @@ export function initStickers({demo,setPage,getPage}){
   const topRect=ensureLayer('sharedTop').getBoundingClientRect();
   const key=cy<=topRect.bottom&&cy>=topRect.top?'sharedTop':pageZone(getPage());
   const patch=pointOnLayer(key,cx,cy);drag.patch=patch;
-  if(!drag.ghost){const ghost=document.createElement('span');ghost.className='stickerItem stickerDragGhost';ghost.textContent=STICKERS[item.kind][0];ghost.setAttribute('aria-hidden','true');drag.ghost=ghost;nodes.get(drag.id)?.classList.add('stickerDraggingSource')}
+  if(!drag.ghost){const ghost=document.createElement('span');ghost.className='stickerItem stickerDragGhost';renderArt(ghost,item.kind);ghost.setAttribute('aria-hidden','true');drag.ghost=ghost;nodes.get(drag.id)?.classList.add('stickerDraggingSource')}
   const layer=ensureLayer(key);if(drag.ghost.parentElement!==layer)layer.append(drag.ghost);
   setStyle(drag.ghost,{...item,...patch});
  }
@@ -118,8 +169,9 @@ export function initStickers({demo,setPage,getPage}){
   dragFrame=requestAnimationFrame(tick);
  }
  function render(){
-  for(const [id,node] of nodes){if(!items.has(id)){node.remove();nodes.delete(id);if(selected===id){selected=null;draft=null;clearDrag()}}}
+  for(const [id,node] of nodes){if(!items.has(id)||!canRender(items.get(id).kind)){node.remove();nodes.delete(id);if(selected===id){selected=null;draft=null;clearDrag()}}}
   for(const [id,item] of items){
+   if(!canRender(item.kind))continue;
    const layer=ensureLayer(item.zone);if(!layer)continue;
    let node=nodes.get(id);
    if(!node){
@@ -155,7 +207,7 @@ export function initStickers({demo,setPage,getPage}){
     nodes.set(id,node);layer.append(node);
    }
    if(node.parentElement!==layer)layer.append(node);
-   node.textContent=STICKERS[item.kind][0];node.setAttribute('aria-label',STICKERS[item.kind][1]+' 스티커');node.tabIndex=edit?0:-1;
+   renderArt(node,item.kind);node.setAttribute('aria-label',kindLabel(item.kind)+' 스티커');node.tabIndex=edit?0:-1;
    node.classList.toggle('selectedSticker',edit&&id===selected);
    if(edit)node.setAttribute('aria-pressed',String(id===selected));else node.removeAttribute('aria-pressed');
    setStyle(node,item);
@@ -166,6 +218,12 @@ export function initStickers({demo,setPage,getPage}){
   items.clear();for(const row of list){const data=stickerData(row);if(data&&typeof row.id==='string')items.set(row.id,data)}
   ready=true;render();
  }
+ function receiveAssets(list){
+  assets.clear();for(const row of list){const asset=stickerAsset(row);if(isCustomKind(row.id)&&asset)assets.set(row.id,asset)}
+  assetsReady=true;renderCustomRack();render();
+ }
+ function loadDemoAssets(){try{const list=JSON.parse(localStorage.getItem(assetKey)||'[]');return Array.isArray(list)?list:[]}catch{return []}}
+ function saveDemoAssets(){localStorage.setItem(assetKey,JSON.stringify([...assets].map(([id,v])=>({id,...v}))))}
  function loadDemo(){
   try{const list=JSON.parse(localStorage.getItem(storageKey)||'[]');return Array.isArray(list)?list:[]}catch{return []}
  }
@@ -175,9 +233,9 @@ export function initStickers({demo,setPage,getPage}){
   zoneSelect.value=pickerZone(key);layoutFreeLayers();
   if(key==='sharedTop')window.scrollTo({top:0,behavior:'smooth'});
  }
- async function mutate(fn){
+ async function mutate(fn,explain){
   if(busy||!ready)return false;const gen=epoch;busy=true;errorText='';updateTools();
-  try{await fn();return gen===epoch}catch(err){if(gen===epoch){errorText='스티커 저장 실패. 연결을 확인하고 다시 시도해 주세요.';if(demo)receive(loadDemo());console.warn('Sticker save failed',err)}return false}
+  try{await fn();return gen===epoch}catch(err){if(gen===epoch){errorText=explain?.(err)||'스티커 저장 실패. 연결을 확인하고 다시 시도해 주세요.';if(demo){receiveAssets(loadDemoAssets());receive(loadDemo())}console.warn('Sticker save failed',err)}return false}
   finally{if(gen===epoch){busy=false;render()}}
  }
  async function change(id,patch){
@@ -188,7 +246,7 @@ export function initStickers({demo,setPage,getPage}){
   if(await mutate(async()=>{if(demo){items.set(id,updated);saveDemo()}else await api.update(id,patch)})){if(edit&&selected===id)select(id)}
  }
  async function add(kind){
-  if(!edit||!ready||busy)return;if(items.size>=60){errorText='스티커는 최대 60개까지 붙일 수 있습니다.';statusText();return}
+  if(!edit||!ready||busy||!canRender(kind))return;if(items.size>=60){errorText='스티커는 최대 60개까지 붙일 수 있습니다.';statusText();return}
   const key=pickerZone(zoneSelect.value),value=newSticker(kind,key);if(!value)return;
   scrollToZone(key);
   // Start new stickers in the currently visible part of the selected screen.
@@ -199,6 +257,27 @@ export function initStickers({demo,setPage,getPage}){
    const point=pointOnLayer(key,rect.left+rect.width*(.55+(count%3)*.12),y);Object.assign(value,point);
   }else{value.x=clamp(value.x-(count%4)*10,8,92);value.y=clamp(value.y+Math.floor(count%12/4)*10,5,95)}
   const id=demo?crypto.randomUUID():api.id();if(await mutate(async()=>{if(demo){items.set(id,value);saveDemo()}else await api.create(id,value)})){if(edit){select(id);scrollToZone(key)}}
+ }
+ async function registerAsset(file){
+  if(!file||!edit||!ready||!assetsReady||busy)return;
+  if(assets.size>=CUSTOM_LIMIT){errorText='내 이미지는 최대 '+CUSTOM_LIMIT+'개까지 등록할 수 있습니다.';statusText();return}
+  const generation=epoch;
+  try{
+   await mutate(async()=>{
+    let data;try{data=await prepareStickerFile(file)}catch(err){throw Object.assign(new Error(err.message||'이미지를 변환하지 못했습니다.'),{stickerFileError:true})}if(generation!==epoch)throw Error('로그인 상태가 변경되었습니다.');
+    const label='내 스티커 '+(assets.size+1),asset={label,data};
+    const id=demo?'custom_'+crypto.randomUUID().replace(/-/g,'').slice(0,20):api.assetId();
+    if(demo){assets.set(id,asset);saveDemoAssets();renderCustomRack()}else await api.createAsset(id,asset);
+   },err=>err.stickerFileError?err.message:'내 스티커 저장 실패. 연결 및 Firebase 규칙을 확인해 주세요.');
+  }finally{fileInput.value=''}
+ }
+ async function deleteAsset(id){
+  if(!edit||!ready||!assetsReady||busy||!assets.has(id))return;
+  if(!confirm('이 내 스티커 이미지와 앱에 붙인 동일한 스티커를 두 사람 모두에게서 삭제할까요?'))return;
+  await mutate(async()=>{
+   if(demo){for(const [key,item] of items)if(item.kind===id)items.delete(key);assets.delete(id);saveDemo();saveDemoAssets();renderCustomRack()}
+   else await api.deleteAsset(id);
+  });
  }
  async function deleteSelected(){
   const id=selected;if(!edit||!id||busy||!ready||!items.has(id))return;
@@ -211,6 +290,8 @@ export function initStickers({demo,setPage,getPage}){
   const b=document.createElement('button');b.type='button';b.textContent=emoji;b.title=label;b.setAttribute('aria-label',label+' 붙이기');b.addEventListener('click',()=>void add(kind));rack.append(b);
  }
  open.addEventListener('click',()=>{$('themeDialog').close();setMode(true)});
+ upload.addEventListener('click',()=>{if(edit&&ready&&assetsReady&&!busy&&!upload.disabled){fileInput.value='';fileInput.click()}});
+ fileInput.addEventListener('change',()=>void registerAsset(fileInput.files?.[0]));
  done.addEventListener('click',()=>setMode(false));remove.addEventListener('click',()=>void deleteSelected());
  zoneSelect.addEventListener('change',()=>{const key=zoneSelect.value;select(null);scrollToZone(key)});
  for(const [control,key] of [[size,'size'],[rotation,'rotation']]){
@@ -219,21 +300,29 @@ export function initStickers({demo,setPage,getPage}){
  }
  window.addEventListener('couple-page-change',()=>{clearDrag();if(edit){const key=zoneForPage(getPage());select(null);zoneSelect.value=key}layoutFreeLayers()});
  window.addEventListener('resize',layoutFreeLayers);
- if(typeof ResizeObserver!=='undefined'){const observer=new ResizeObserver(layoutFreeLayers);observer.observe(main);observer.observe(nav);observer.observe(footer)}
+ if(typeof ResizeObserver!=='undefined'){const observer=new ResizeObserver(layoutFreeLayers);observer.observe(main);observer.observe(nav);observer.observe(footer);observer.observe(tools)}
  function checkVisibility(){open.hidden=app.hidden;if(app.hidden&&edit)setMode(false);layoutFreeLayers()}
  new MutationObserver(checkVisibility).observe(app,{attributes:true,attributeFilter:['hidden']});checkVisibility();
  function disconnect(){
-  epoch++;if(unsub){unsub();unsub=null}api=null;ready=false;busy=false;selected=null;draft=null;clearDrag();items.clear();connectionText='스티커 연결 중…';errorText='';if(edit)setMode(false);render();
+  epoch++;if(unsub){unsub();unsub=null}if(assetUnsub){assetUnsub();assetUnsub=null}api=null;ready=false;assetsReady=false;busy=false;selected=null;draft=null;clearDrag();items.clear();assets.clear();connectionText='스티커 연결 중…';errorText='';assetText='내 이미지 연결 중…';if(edit)setMode(false);renderCustomRack();render();
  }
  function connect(f,db){
-  disconnect();const generation=epoch,col=f.collection(db,'coupleStickers');
-  api={id:()=>f.doc(col).id,create:(id,data)=>f.setDoc(f.doc(col,id),data),update:(id,patch)=>f.updateDoc(f.doc(col,id),patch),delete:id=>f.deleteDoc(f.doc(col,id))};
+  disconnect();const generation=epoch,col=f.collection(db,'coupleStickers'),assetCol=f.collection(db,'coupleStickerAssets');
+  api={id:()=>f.doc(col).id,create:(id,data)=>f.setDoc(f.doc(col,id),data),update:(id,patch)=>f.updateDoc(f.doc(col,id),patch),delete:id=>f.deleteDoc(f.doc(col,id)),
+   assetId:()=> 'custom_'+f.doc(assetCol).id,createAsset:(id,data)=>f.setDoc(f.doc(assetCol,id),data),
+   deleteAsset:async id=>{
+    // Revoke the private image and remove all its placements. A second pass handles concurrent placement writes.
+    const q=f.query(col,f.where('kind','==',id));
+    const snap=await f.getDocs(q),batch=f.writeBatch(db);batch.delete(f.doc(assetCol,id));for(const d of snap.docs.slice(0,450))batch.delete(d.ref);await batch.commit();
+    while(true){const rest=await f.getDocs(q);if(!rest.docs.length)break;const cleanup=f.writeBatch(db);for(const d of rest.docs.slice(0,450))cleanup.delete(d.ref);await cleanup.commit()}
+   }};
+  assetUnsub=f.onSnapshot(assetCol,{includeMetadataChanges:true},snap=>{if(generation!==epoch)return;assetText='';receiveAssets(snap.docs.map(d=>({id:d.id,...d.data()})))},err=>{if(generation!==epoch)return;assetsReady=false;assetText='내 이미지 연결 실패 · 보안 규칙 확인';assets.clear();renderCustomRack();render();console.warn('Sticker asset access failed',err)});
   unsub=f.onSnapshot(col,{includeMetadataChanges:true},snap=>{
    if(generation!==epoch)return;errorText='';connectionText=snap.metadata.hasPendingWrites?'공유 저장 중…':snap.metadata.fromCache?'연결 확인 중…':'두 사람에게 실시간 공유';
    receive(snap.docs.map(d=>({id:d.id,...d.data()})));
   },err=>{if(generation!==epoch)return;ready=false;connectionText='스티커 연결 실패 · Firebase 보안 규칙 확인 필요';updateTools();console.warn('Sticker access failed',err)});
  }
- if(demo){receive(loadDemo());window.addEventListener('storage',e=>{if(e.key===storageKey)receive(loadDemo())})}
+ if(demo){receiveAssets(loadDemoAssets());receive(loadDemo());window.addEventListener('storage',e=>{if(e.key===storageKey)receive(loadDemo());if(e.key===assetKey)receiveAssets(loadDemoAssets())})}
  else render();
  return {connect,disconnect};
 }
