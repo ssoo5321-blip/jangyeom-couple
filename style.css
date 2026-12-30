@@ -209,3 +209,17 @@ main{position:relative}
 .stickerEditing .stickerLayer .stickerDraggingSource{opacity:0!important}
 .stickerEditing .stickerLayer .stickerDragGhost{z-index:20;pointer-events:none!important;outline:2px solid #5281ba;background:#fff8!important;cursor:grabbing}
 .stickerEditing .stickerLayer .stickerItem{touch-action:none}
+
+/* v4.0: private uploaded stickers, rendered only from authenticated Firebase snapshots. */
+.stickerHeaderActions{display:flex;align-items:center;gap:4px;flex:none}
+.stickerHeaderActions #stickerUpload{font-size:12px;padding:6px 8px;white-space:nowrap}
+.stickerAssetLine{font-size:10px;color:var(--muted);margin-top:3px;text-align:right}
+.customStickerPalette{display:flex;align-items:center;gap:7px;overflow-x:auto;padding:5px 2px 7px;scrollbar-width:thin;overscroll-behavior-x:contain}
+.customStickerTile{position:relative;flex:0 0 52px;width:52px;height:52px}
+.customStickerTile .customStickerPick{background:var(--page);border:1px solid var(--line);border-radius:8px;padding:2px;display:grid;place-items:center;width:52px;height:52px}
+.customStickerTile .customStickerErase{position:absolute;right:-2px;top:-3px;min-width:19px;min-height:19px;width:19px;height:19px;padding:0;border:1px solid var(--line);border-radius:50%;background:var(--soft);color:#c94d4d;font-size:14px;line-height:1;display:grid;place-items:center}
+.stickerPhotoArt{width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;display:block;pointer-events:none;user-select:none;-webkit-user-drag:none}
+.stickerLayer .stickerItem:has(.stickerPhotoArt){padding:0;width:calc(var(--ss) + 8px);height:calc(var(--ss) + 8px)}
+.stickerEditing main{padding-bottom:calc(var(--sticker-tools-height,245px) + 30px + env(safe-area-inset-bottom,0px))}
+@media(max-width:360px){.stickerToolbarTop h2{font-size:15px}.stickerHeaderActions #stickerUpload{font-size:11px;padding:5px 6px}.stickerHeaderActions #stickerDone{padding:5px 9px}}
+@media(prefers-color-scheme:dark){.customStickerTile .customStickerErase{color:#ff9393}}
