@@ -1,4 +1,8 @@
 // Shared decorative stickers, separate from all schedule, memo and photo records.
+const ALPHABET='ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+const ALPHA_COLORS=['#dc7183','#edac54','#6ab6a3','#7e9bd4','#b58cce','#df9577'];
+export const ALPHABET_STICKERS=Object.freeze(Object.fromEntries([...ALPHABET].map(letter=>['alpha'+letter,[letter,letter+' 알파벳']])));
+export const isAlphabet=kind=>Object.hasOwn(ALPHABET_STICKERS,kind);
 export const STICKERS=Object.freeze({
  teddy:['🧸','곰인형'],rabbit:['🐰','토끼'],cat:['🐱','고양이'],dog:['🐶','강아지'],
  bear:['🐻','곰'],panda:['🐼','판다'],chick:['🐥','병아리'],fox:['🦊','여우'],
@@ -7,7 +11,8 @@ export const STICKERS=Object.freeze({
  clover:['🍀','행운의 클로버'],tulip:['🌷','튤립'],cherryblossom:['🌸','벚꽃'],daisy:['🌼','꽃'],
  sunflower:['🌻','해바라기'],leaf:['🌿','잎사귀'],cloud:['☁️','구름'],bubble:['🫧','비눗방울'],
  strawberry:['🍓','딸기'],cherry:['🍒','체리'],coffee:['☕','커피'],cake:['🍰','케이크'],
- cupcake:['🧁','컵케이크'],balloon:['🎈','풍선'],gift:['🎁','선물'],rainbow:['🌈','무지개']
+ cupcake:['🧁','컵케이크'],balloon:['🎈','풍선'],gift:['🎁','선물'],rainbow:['🌈','무지개'],
+ ...ALPHABET_STICKERS
 });
 export const ZONES=Object.freeze({
  photo:{page:'home',label:'우리 사진',x:86,y:15},
@@ -19,10 +24,11 @@ export const ZONES=Object.freeze({
  sharedTop:{page:'all',label:'공통 상단 (모든 화면)',x:62,y:52},
  homeAll:{page:'home',label:'홈 전체',x:62,y:25},
  scheduleAll:{page:'schedule',label:'달력 전체',x:62,y:25},
+ diaryAll:{page:'diary',label:'다이어리 전체',x:62,y:30},
  statsAll:{page:'stats',label:'근무현황 전체',x:62,y:25}
 });
-export const FREE_ZONES=['homeAll','scheduleAll','statsAll','sharedTop'];
-export const pageZone=page=>({home:'homeAll',schedule:'scheduleAll',stats:'statsAll'}[page]||'homeAll');
+export const FREE_ZONES=['homeAll','scheduleAll','diaryAll','statsAll','sharedTop'];
+export const pageZone=page=>({home:'homeAll',schedule:'scheduleAll',diary:'diaryAll',stats:'statsAll'}[page]||'homeAll');
 export const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
 export const CUSTOM_LIMIT=20, ASSET_MAX_LENGTH=350000;
 export const isCustomKind=kind=>typeof kind==='string'&&/^custom_[A-Za-z0-9]{20}$/.test(kind);
@@ -61,11 +67,11 @@ export function newSticker(kind,zone){
 }
 export function initStickers({demo,setPage,getPage}){
  const $=id=>document.getElementById(id), app=$('app'), tools=$('stickerTools'), open=$('stickerOpen'), zoneSelect=$('stickerZone');
- const rack=$('stickerPalette'), options=$('stickerOptions'), size=$('stickerSize'), rotation=$('stickerRotation'), remove=$('stickerRemove'), done=$('stickerDone'), status=$('stickerStatus');
+ const rack=$('stickerPalette'),lettersRack=$('stickerLetterPalette'), groupButtons=[$('stickerBasicGroup'),$('stickerLetterGroup')], options=$('stickerOptions'), size=$('stickerSize'), rotation=$('stickerRotation'), remove=$('stickerRemove'), done=$('stickerDone'), status=$('stickerStatus');
  const layers=new Map(),nodes=new Map(),items=new Map(),assets=new Map(),main=document.querySelector('main');
  const upload=$('stickerUpload'),fileInput=$('stickerFile'),customRack=$('customStickerPalette'),assetStatus=$('stickerAssetStatus');
  const nav=document.querySelector('.pageNav'),footer=main.querySelector('footer');
- let dragFrame=0;
+ let dragFrame=0,group='basic';
  let edit=false,ready=false,assetsReady=false,busy=false,selected=null,drag=null,draft=null,unsub=null,assetUnsub=null,api=null,epoch=0;
  const storageKey='jangyeom-demo-stickers-v1',assetKey='jangyeom-demo-sticker-assets-v1';
  let connectionText=demo?'체험 모드 · 이 기기에 저장':'스티커 연결 중…', errorText='',assetText='내 이미지 연결 중…';
@@ -74,7 +80,7 @@ export function initStickers({demo,setPage,getPage}){
  function statusText(){status.textContent=errorText||(busy?(demo?'저장 중…':'공유 저장 중…'):connectionText)}
  function updateTools(){
   const value=selected&&items.get(selected);const enabled=edit&&ready&&!busy;
-  for(const b of rack.querySelectorAll('button'))b.disabled=!enabled||items.size>=60;
+  for(const shelf of [rack,lettersRack])for(const b of shelf.querySelectorAll('button'))b.disabled=!enabled||items.size>=60;
   upload.disabled=!enabled||!assetsReady||assets.size>=CUSTOM_LIMIT;
   for(const b of customRack.querySelectorAll('button'))b.disabled=!enabled||!assetsReady||(b.dataset.action==='pick'&&items.size>=60);
   assetStatus.textContent=assetsReady?('내 이미지 '+assets.size+' / '+CUSTOM_LIMIT):assetText;
@@ -82,9 +88,16 @@ export function initStickers({demo,setPage,getPage}){
   if(value){size.value=String(value.size);rotation.value=String(value.rotation);$('stickerSizeValue').textContent=value.size+'px';$('stickerRotationValue').textContent=value.rotation+'°'}
   zoneSelect.disabled=busy;statusText();if(edit)layoutFreeLayers();
  }
+ function setGroup(value){
+  group=value==='letters'?'letters':'basic';rack.hidden=group!=='basic';lettersRack.hidden=group!=='letters';
+  for(const b of groupButtons)b.setAttribute('aria-pressed',String(b.dataset.group===group));
+  if(edit)layoutFreeLayers();
+ }
  function kindLabel(kind){return assets.get(kind)?.label||STICKERS[kind]?.[1]||'내 이미지'}
  function canRender(kind){return Object.hasOwn(STICKERS,kind)||assets.has(kind)}
  function renderArt(node,kind){
+  const alpha=isAlphabet(kind);node.classList.toggle('alphabetSticker',alpha);
+  if(alpha)node.style.setProperty('--alpha-ink',ALPHA_COLORS[ALPHABET.indexOf(kind.slice(-1))%ALPHA_COLORS.length]);
   const asset=assets.get(kind);
   if(asset){
    if(node.dataset.renderedKind!==kind||node._renderedStickerData!==asset.data){
@@ -114,7 +127,7 @@ export function initStickers({demo,setPage,getPage}){
   edit=value;tools.hidden=!edit;document.documentElement.classList.toggle('stickerEditing',edit);
   for(const layer of layers.values())layer.setAttribute('aria-hidden',String(!edit));
   for(const node of nodes.values())node.tabIndex=edit?0:-1;
-  if(edit){zoneSelect.value=zoneForPage(getPage());errorText=''}else selected=null;
+  if(edit){zoneSelect.value=zoneForPage(getPage());errorText='';setGroup(group)}else selected=null;
   select(selected);render();layoutFreeLayers();if(edit)zoneSelect.focus({preventScroll:true});
  }
  function ensureLayer(key){
@@ -287,9 +300,12 @@ export function initStickers({demo,setPage,getPage}){
  for(const key of Object.keys(ZONES))ensureLayer(key);
  for(const key of FREE_ZONES){const opt=document.createElement('option');opt.value=key;opt.textContent=ZONES[key].label;zoneSelect.append(opt)}
  for(const [kind,[emoji,label]] of Object.entries(STICKERS)){
-  const b=document.createElement('button');b.type='button';b.textContent=emoji;b.title=label;b.setAttribute('aria-label',label+' 붙이기');b.addEventListener('click',()=>void add(kind));rack.append(b);
+  const b=document.createElement('button');b.type='button';renderArt(b,kind);b.title=label;b.setAttribute('aria-label',label+' 붙이기');b.addEventListener('click',()=>void add(kind));(isAlphabet(kind)?lettersRack:rack).append(b);
  }
  open.addEventListener('click',()=>{$('themeDialog').close();setMode(true)});
+ $('diaryDecorate').addEventListener('click',()=>setMode(true));
+ for(const b of groupButtons)b.addEventListener('click',()=>setGroup(b.dataset.group));
+ setGroup('basic');
  upload.addEventListener('click',()=>{if(edit&&ready&&assetsReady&&!busy&&!upload.disabled){fileInput.value='';fileInput.click()}});
  fileInput.addEventListener('change',()=>void registerAsset(fileInput.files?.[0]));
  done.addEventListener('click',()=>setMode(false));remove.addEventListener('click',()=>void deleteSelected());
