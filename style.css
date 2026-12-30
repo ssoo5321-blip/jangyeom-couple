@@ -160,3 +160,44 @@ dialog,button,input,select,textarea{font-family:inherit}
 #notes .noteForm{align-items:stretch;gap:7px;margin:0 0 5px}
 #notes .noteForm #noteText{resize:vertical;min-height:55px;line-height:1.35;padding:8px 9px}
 #notes .noteForm button{min-width:47px;min-height:44px}
+
+/* v3.8: a compact board that expands only as notes need more space. */
+#notes{padding:11px 13px}
+#notes .sectionhead h2{margin:0;font-size:18px}
+#notes .memoBoard{min-height:38px;margin:7px 0 7px;padding:3px 8px;border-width:2px;border-radius:8px}
+#notes .memoBoard .memoRow{gap:5px;padding:2px 0;align-items:center}
+#notes .memoBoard .memoContent{font-size:15px;line-height:1.44;padding:2px 0}
+#notes .memoBoard .memoRow::before{font-size:16px;line-height:1.44}
+#notes .memoBoard .memoDelete{flex-basis:32px;min-width:32px;min-height:32px;font-size:19px}
+#notes .memoBoard .small{padding:4px 1px}
+#notes .noteForm{gap:6px;margin:0}
+#notes .noteForm #noteText{min-height:38px;padding:7px 8px;line-height:1.3}
+#notes .noteForm button{min-height:38px;min-width:45px;padding:5px 9px}
+#notes #noteStatus{font-size:11px;margin:4px 0 0;color:var(--muted)}
+
+/* Independent decoration layers never receive ordinary taps. */
+[data-sticker-zone]{position:relative;isolation:isolate;scroll-margin-bottom:220px}
+.stickerLayer{position:absolute;inset:0;z-index:5;pointer-events:none;overflow:hidden;border-radius:inherit}
+.stickerLayer .stickerItem{position:absolute;left:clamp(var(--se),var(--sx),max(var(--se),calc(100% - var(--se))));top:clamp(min(var(--se),50%),var(--sy),max(50%,calc(100% - var(--se))));transform:translate(-50%,-50%) rotate(var(--sr));font-size:var(--ss);font-family:'Apple Color Emoji','Noto Color Emoji','Segoe UI Emoji',emoji!important;line-height:1;display:grid;place-items:center;width:calc(var(--ss) + 8px);height:calc(var(--ss) + 8px);min-width:0;min-height:0;padding:0;border:0;border-radius:9px;box-shadow:none;background:transparent!important;user-select:none;touch-action:auto;pointer-events:none;filter:drop-shadow(0 2px 1px #0003);cursor:default}
+.stickerEditing .stickerLayer .stickerItem{pointer-events:auto;touch-action:none;cursor:grab;outline:1px dashed #6c92bd;outline-offset:1px;background:#ffffff25!important}
+.stickerEditing .stickerLayer .selectedSticker{z-index:2;outline:2px solid #5281ba;background:#fff8!important;cursor:grabbing}
+.stickerEditing main{padding-bottom:calc(245px + env(safe-area-inset-bottom,0px))}
+.stickerOpen{margin:2px 0 10px}
+.stickerTools{position:fixed;z-index:30;left:50%;bottom:max(6px,env(safe-area-inset-bottom,0px));transform:translateX(-50%);width:min(calc(100% - 14px),660px);padding:10px 11px;border:1px solid var(--line);border-radius:16px;background:var(--soft);box-shadow:0 5px 30px #0004}
+.stickerToolbarTop,.stickerZoneRow,.stickerToolFoot{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.stickerToolbarTop h2{font-size:17px;margin:0}
+.stickerToolbarTop button{padding:6px 16px;min-height:32px}
+.stickerZoneRow{margin-top:6px}
+.stickerZoneRow label{white-space:nowrap;margin:0;font-size:12px}
+.stickerZoneRow select{margin:0;padding:5px 8px;font-size:13px;width:100%;min-width:0}
+.stickerPalette{display:grid;grid-template-rows:repeat(2,36px);grid-auto-columns:38px;grid-auto-flow:column;gap:4px;overflow-x:auto;padding:6px 0 4px;scrollbar-width:thin;overscroll-behavior-x:contain}
+.stickerPalette button{font-family:'Apple Color Emoji','Noto Color Emoji','Segoe UI Emoji',emoji!important;font-size:24px;line-height:1;display:grid;place-items:center;min-width:38px;min-height:36px;padding:2px;border-radius:8px;cursor:pointer}
+.stickerPalette button:disabled{opacity:.45;cursor:not-allowed}
+.stickerAdjust{display:grid;grid-template-columns:auto minmax(32px,1fr) auto minmax(32px,1fr) auto;gap:4px;align-items:center}
+.stickerAdjust label{font-size:11px;white-space:nowrap;margin:0}
+.stickerAdjust label span{display:block;font-size:10px;color:var(--muted)}
+.stickerAdjust input[type=range]{padding:0;margin:0;background:transparent;min-width:0;accent-color:var(--accent);border:0}
+.stickerAdjust button{color:#b43d42;padding:5px 7px;font-size:12px;min-height:32px}
+.stickerToolFoot{font-size:10px;color:var(--muted);margin-top:5px;flex-wrap:wrap;justify-content:space-between}
+@media(max-width:360px){.stickerTools{padding:8px}.stickerAdjust{gap:3px}.stickerAdjust label{font-size:10px}.stickerAdjust button{padding:4px}}
+@media(prefers-color-scheme:dark){.stickerAdjust button{color:#ff9393}}
