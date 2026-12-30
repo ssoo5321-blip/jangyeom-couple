@@ -223,3 +223,23 @@ main{position:relative}
 .stickerEditing main{padding-bottom:calc(var(--sticker-tools-height,245px) + 30px + env(safe-area-inset-bottom,0px))}
 @media(max-width:360px){.stickerToolbarTop h2{font-size:15px}.stickerHeaderActions #stickerUpload{font-size:11px;padding:5px 6px}.stickerHeaderActions #stickerDone{padding:5px 9px}}
 @media(prefers-color-scheme:dark){.customStickerTile .customStickerErase{color:#ff9393}}
+
+/* v4.1: private, per-account registration notifications. */
+.headerActions{max-width:min(57%,218px);gap:4px;justify-content:flex-end}
+.headerActions #notificationOpen.notificationIcon{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:0 0 34px;width:34px;height:38px;min-width:34px;min-height:38px;padding:0;border:0;background:transparent;box-shadow:none;border-radius:9px;color:var(--accent)}
+#notificationOpen svg{display:block;width:21px;height:21px;pointer-events:none}
+#notificationDot{position:absolute;top:4px;right:3px;width:9px;height:9px;background:#ef4444;box-shadow:0 0 0 2px var(--page);border-radius:50%;pointer-events:none}
+#notificationOpen:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+#notificationDialog h2{margin:0}
+.notificationBar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:9px 0 8px;font-size:12px;color:var(--muted)}
+.notificationBar button{padding:6px 9px;font-size:12px;white-space:nowrap}
+#notificationList{display:grid;gap:7px}
+.notificationItem{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:11px;padding:7px 8px;background:var(--soft)}
+.notificationItem.unreadNotification{border-left:3px solid #ef4444}
+.notificationTarget{flex:1;min-width:0;display:grid;gap:4px;text-align:left;padding:3px 1px;border:0;background:transparent!important;color:inherit;box-shadow:none;line-height:1.4}
+.notificationTitle{font-size:15px;background:none}
+.notificationWhen{font-size:12px;color:var(--muted)}
+.notificationContent{font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere;font-weight:400}
+.notificationRead{flex:none;font-size:12px;padding:7px 9px;min-height:32px}
+.notificationRead:disabled{cursor:default;opacity:.58}
+.notificationEmpty{padding:15px 0;text-align:center}
