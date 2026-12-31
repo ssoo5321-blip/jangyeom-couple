@@ -1,8 +1,11 @@
 // Shared decorative stickers, separate from all schedule, memo and photo records.
 const ALPHABET='ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+const DIGITS='0123456789';
 const ALPHA_COLORS=['#dc7183','#edac54','#6ab6a3','#7e9bd4','#b58cce','#df9577'];
 export const ALPHABET_STICKERS=Object.freeze(Object.fromEntries([...ALPHABET].map(letter=>['alpha'+letter,[letter,letter+' 알파벳']])));
 export const isAlphabet=kind=>Object.hasOwn(ALPHABET_STICKERS,kind);
+export const NUMBER_STICKERS=Object.freeze(Object.fromEntries([...DIGITS].map(digit=>['alpha'+digit,[digit,digit+' 숫자']])));
+export const isNumber=kind=>Object.hasOwn(NUMBER_STICKERS,kind);
 export const STICKERS=Object.freeze({
  teddy:['🧸','곰인형'],rabbit:['🐰','토끼'],cat:['🐱','고양이'],dog:['🐶','강아지'],
  bear:['🐻','곰'],panda:['🐼','판다'],chick:['🐥','병아리'],fox:['🦊','여우'],
@@ -12,7 +15,7 @@ export const STICKERS=Object.freeze({
  sunflower:['🌻','해바라기'],leaf:['🌿','잎사귀'],cloud:['☁️','구름'],bubble:['🫧','비눗방울'],
  strawberry:['🍓','딸기'],cherry:['🍒','체리'],coffee:['☕','커피'],cake:['🍰','케이크'],
  cupcake:['🧁','컵케이크'],balloon:['🎈','풍선'],gift:['🎁','선물'],rainbow:['🌈','무지개'],
- ...ALPHABET_STICKERS
+ ...ALPHABET_STICKERS,...NUMBER_STICKERS
 });
 export const ZONES=Object.freeze({
  photo:{page:'home',label:'우리 사진',x:86,y:15},
@@ -67,7 +70,7 @@ export function newSticker(kind,zone){
 }
 export function initStickers({demo,setPage,getPage}){
  const $=id=>document.getElementById(id), app=$('app'), tools=$('stickerTools'), open=$('stickerOpen'), zoneSelect=$('stickerZone');
- const rack=$('stickerPalette'),lettersRack=$('stickerLetterPalette'), groupButtons=[$('stickerBasicGroup'),$('stickerLetterGroup')], options=$('stickerOptions'), size=$('stickerSize'), rotation=$('stickerRotation'), remove=$('stickerRemove'), done=$('stickerDone'), status=$('stickerStatus');
+ const rack=$('stickerPalette'),lettersRack=$('stickerLetterPalette'),numbersRack=$('stickerNumberPalette')||lettersRack, groupButtons=[$('stickerBasicGroup'),$('stickerLetterGroup'),$('stickerNumberGroup')].filter(Boolean), options=$('stickerOptions'), size=$('stickerSize'), rotation=$('stickerRotation'), remove=$('stickerRemove'), done=$('stickerDone'), status=$('stickerStatus');
  const layers=new Map(),nodes=new Map(),items=new Map(),assets=new Map(),main=document.querySelector('main');
  const upload=$('stickerUpload'),fileInput=$('stickerFile'),customRack=$('customStickerPalette'),assetStatus=$('stickerAssetStatus');
  const nav=document.querySelector('.pageNav'),footer=main.querySelector('footer');
@@ -80,7 +83,7 @@ export function initStickers({demo,setPage,getPage}){
  function statusText(){status.textContent=errorText||(busy?(demo?'저장 중…':'공유 저장 중…'):connectionText)}
  function updateTools(){
   const value=selected&&items.get(selected);const enabled=edit&&ready&&!busy;
-  for(const shelf of [rack,lettersRack])for(const b of shelf.querySelectorAll('button'))b.disabled=!enabled||items.size>=60;
+  for(const shelf of new Set([rack,lettersRack,numbersRack]))for(const b of shelf.querySelectorAll('button'))b.disabled=!enabled||items.size>=60;
   upload.disabled=!enabled||!assetsReady||assets.size>=CUSTOM_LIMIT;
   for(const b of customRack.querySelectorAll('button'))b.disabled=!enabled||!assetsReady||(b.dataset.action==='pick'&&items.size>=60);
   assetStatus.textContent=assetsReady?('내 이미지 '+assets.size+' / '+CUSTOM_LIMIT):assetText;
@@ -89,15 +92,15 @@ export function initStickers({demo,setPage,getPage}){
   zoneSelect.disabled=busy;statusText();if(edit)layoutFreeLayers();
  }
  function setGroup(value){
-  group=value==='letters'?'letters':'basic';rack.hidden=group!=='basic';lettersRack.hidden=group!=='letters';
+  group=value==='numbers'&&numbersRack!==lettersRack?'numbers':value==='letters'?'letters':'basic';rack.hidden=group!=='basic';lettersRack.hidden=group!=='letters';if(numbersRack!==lettersRack)numbersRack.hidden=group!=='numbers';
   for(const b of groupButtons)b.setAttribute('aria-pressed',String(b.dataset.group===group));
   if(edit)layoutFreeLayers();
  }
  function kindLabel(kind){return assets.get(kind)?.label||STICKERS[kind]?.[1]||'내 이미지'}
  function canRender(kind){return Object.hasOwn(STICKERS,kind)||assets.has(kind)}
  function renderArt(node,kind){
-  const alpha=isAlphabet(kind);node.classList.toggle('alphabetSticker',alpha);
-  if(alpha)node.style.setProperty('--alpha-ink',ALPHA_COLORS[ALPHABET.indexOf(kind.slice(-1))%ALPHA_COLORS.length]);
+  const alpha=isAlphabet(kind),number=isNumber(kind);node.classList.toggle('alphabetSticker',alpha||number);
+  if(alpha||number)node.style.setProperty('--alpha-ink',ALPHA_COLORS[(number?DIGITS:ALPHABET).indexOf(kind.slice(-1))%ALPHA_COLORS.length]);
   const asset=assets.get(kind);
   if(asset){
    if(node.dataset.renderedKind!==kind||node._renderedStickerData!==asset.data){
@@ -300,7 +303,7 @@ export function initStickers({demo,setPage,getPage}){
  for(const key of Object.keys(ZONES))ensureLayer(key);
  for(const key of FREE_ZONES){const opt=document.createElement('option');opt.value=key;opt.textContent=ZONES[key].label;zoneSelect.append(opt)}
  for(const [kind,[emoji,label]] of Object.entries(STICKERS)){
-  const b=document.createElement('button');b.type='button';renderArt(b,kind);b.title=label;b.setAttribute('aria-label',label+' 붙이기');b.addEventListener('click',()=>void add(kind));(isAlphabet(kind)?lettersRack:rack).append(b);
+  const b=document.createElement('button');b.type='button';renderArt(b,kind);b.title=label;b.setAttribute('aria-label',label+' 붙이기');b.addEventListener('click',()=>void add(kind));(isNumber(kind)?numbersRack:isAlphabet(kind)?lettersRack:rack).append(b);
  }
  open.addEventListener('click',()=>{$('themeDialog').close();setMode(true)});
  $('diaryDecorate').addEventListener('click',()=>setMode(true));
