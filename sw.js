@@ -1,5 +1,5 @@
-const CACHE='our-two-shell-v42';
-const REQUIRED=['./index.html','./style.css?v=42','./app.js?v=42','./stickers.js?v=42','./notifications.js?v=42','./config.js'];
+const CACHE='our-two-shell-v43';
+const REQUIRED=['./index.html','./style.css?v=43','./app.js?v=43','./stickers.js?v=43','./notifications.js?v=43','./config.js'];
 const FONT_CACHE='our-two-fonts-v1';
 const OPTIONAL=['./manifest.webmanifest','./icon-192.png','./icon-512.png'];
 const absolute=p=>new URL(p,self.registration.scope).href;
